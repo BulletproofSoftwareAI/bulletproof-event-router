@@ -1,0 +1,212 @@
+# Event Routes — YAML routing rules mapping events to handlers
+# Used by conductor-event-router for event dispatch
+# Fan-out: single event can trigger multiple handlers, and an event matches every
+# rule whose `event:` equals it or glob-matches it (e.g. "schedule.*").
+#
+# Keys the router reads (anything else is ignored):
+#   rule:      event | name, handlers | consumers   (only under `routes:` or `rules:`)
+#   webhook:   url | endpoint, url_env (overrides url when the variable is set), target
+#              (registry fallback), delay_seconds, dedup_key
+#   conductor: field (the event object is assigned to this dotted path), target_directory
+#              (default $CONDUCTOR_STATE_DIR). No other state operation exists.
+#   direct:    action: log_event | broadcast_ws. Any other action is a failure: the
+#              consumer is recorded `fail:` and the event goes to the DLQ.
+# Outbound webhooks are unsigned: there is no per-webhook auth or signing option.
+# `description:` is free-text for the reader.
+
+version: "1.0"
+description: "Event routing rules mapping system events to n8n webhooks, state updates, and direct actions"
+
+# The dashboard renders payloads client-side with textContent, so payload text is
+# never interpreted as HTML. There is no message-template renderer.
+global:
+  dead_letter_retention_days: 30   # read: fallback for dead_letter.retention_days
+
+routes:
+  # Session events
+  - event: "session.start"
+    handlers:
+      - type: direct
+        action: log_event
+      - type: conductor
+        field: "event_routing.last_event"
+
+  - event: "session.end"
+    handlers:
+      - type: webhook
+        target: "session-extraction"
+        url_env: "N8N_WEBHOOK_SESSION_EXTRACTION"
+        delay_seconds: 7200
+        dedup_key: session_id
+        description: "Extract session memories after 2h cooldown"
+      - type: direct
+        action: log_event
+
+  - event: "session.compact"
+    handlers:
+      - type: direct
+        action: log_event
+
+  # Agent events
+  - event: "agent.dispatch"
+    handlers:
+      - type: conductor
+        field: "event_routing.last_dispatch"
+      - type: direct
+        action: log_event
+
+  - event: "agent.complete"
+    handlers:
+      - type: conductor
+        field: "event_routing.last_complete"
+        description: "Latest completion event, for outcome measurement"
+      - type: webhook
+        target: agent-output-visual-formatter
+        url: "http://n8n:5678/webhook/agent-visual-format"
+        description: "Format agent output for dashboard display"
+      - type: direct
+        action: log_event
+
+  - event: "agent.fail"
+    handlers:
+      - type: conductor
+        field: "event_routing.last_failure"
+      - type: direct
+        action: log_event
+
+  # Governance and security events. There is no built-in operator notifier: these
+  # rules log and push to dashboard websocket clients. To alert a person, add a
+  # webhook handler pointing at your own notification workflow.
+  - event: "governance.violation"
+    handlers:
+      - type: direct
+        action: log_event
+      - type: direct
+        action: broadcast_ws
+
+  - event: "governance.gate_blocked"
+    handlers:
+      - type: direct
+        action: log_event
+
+  - event: "security.threat_detected"
+    handlers:
+      - type: direct
+        action: log_event
+      - type: direct
+        action: broadcast_ws
+
+  - event: "security.lockdown"
+    handlers:
+      - type: direct
+        action: log_event
+      - type: direct
+        action: broadcast_ws
+
+  # Infrastructure events
+  - event: "infra.container_restart"
+    handlers:
+      - type: direct
+        action: log_event
+      - type: conductor
+        field: "recovery.health_status"
+
+  - event: "infra.service_degraded"
+    handlers:
+      - type: conductor
+        field: "recovery.health_status"
+      - type: direct
+        action: log_event
+
+  # Recovery events
+  - event: "recovery.attempt"
+    handlers:
+      - type: conductor
+        field: "recovery.last_attempt"
+      - type: direct
+        action: log_event
+
+  - event: "recovery.success"
+    handlers:
+      - type: conductor
+        field: "recovery.last_success"
+      - type: direct
+        action: log_event
+
+  - event: "recovery.escalated"
+    handlers:
+      - type: direct
+        action: log_event
+      - type: direct
+        action: broadcast_ws
+
+  # Git events
+  - event: "git.commit"
+    handlers:
+      - type: direct
+        action: log_event
+
+  - event: "git.pr_created"
+    handlers:
+      - type: direct
+        action: log_event
+
+  # External events
+  - event: "external.agent_invoked"
+    handlers:
+      - type: conductor
+        field: "agent_gateway.last_external_invocation"
+      - type: direct
+        action: log_event
+
+  # Cost events
+  # Data sensitivity: cost.recorded should stay direct/log_event only. Its payload
+  #   (cost_cents, project_id, agent_id) reveals per-project spend. A webhook handler
+  #   would persist the full payload into the DLQ on failure and forward it to external
+  #   targets. Do not add a webhook handler without a data-handling review.
+  # Trust boundary: POST /events requires EVENT_ROUTER_TOKEN like every non-public
+  #   route, but the token is shared by all senders and payloads are not signed per
+  #   event. Keep the router on loopback or a private network.
+  - event: "cost.recorded"
+    handlers:
+      - type: direct
+        action: log_event
+
+  # Category catch-alls. Glob rules go under `routes:` like any other rule; an event
+  # that also has an exact rule above matches both (fan-out).
+  - event: "schedule.*"
+    handlers:
+      - type: direct
+        action: log_event
+
+  - event: "memory.*"
+    handlers:
+      - type: direct
+        action: log_event
+
+  - event: "infra.*"
+    handlers:
+      - type: direct
+        action: log_event
+
+  - event: "governance.*"
+    handlers:
+      - type: direct
+        action: log_event
+
+  - event: "git.*"
+    handlers:
+      - type: direct
+        action: log_event
+
+  - event: "external.*"
+    handlers:
+      - type: direct
+        action: log_event
+
+# Retention for the router's SQLite tables (routing_log, dlq). The router reads only
+# retention_days and max_db_size_mb from this block; the database path is DLQ_PATH and
+# the archive directory is EVENT_ARCHIVE_DIR (gzip JSONL).
+dead_letter:
+  max_db_size_mb: 100
+  retention_days: 30

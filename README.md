@@ -1,0 +1,172 @@
+# bulletproof-event-router
+
+**A central event dispatcher: receive events, match routing rules, fan out to n8n / state / actions.**
+
+![bulletproof-event-router — overview](docs/media/infographic.png)
+
+> 📺 **Media:** a generated slide deck, explainer video, and briefing document live in
+> [`media/`](media/). Full documentation is in [`docs/`](docs/) (start with
+> [OVERVIEW](docs/OVERVIEW.md)). The deck and video were generated before 1.1.0 and are
+> out of date where they differ from the docs: they describe `POST /events` as
+> unauthenticated, DLQ retries with exponential backoff, and six dependencies. The docs
+> are authoritative.
+
+`bulletproof-event-router` is a FastAPI service that gives a multi-agent system a single
+place to emit events and have them routed. It validates events against a taxonomy,
+matches them against glob-pattern routing rules, and dispatches to three consumer types
+— n8n webhooks, state updates, and direct actions — with a dead-letter queue and replay
+for failed deliveries.
+
+## What it does
+
+- **Receive** events via `POST /events` (fire-and-forget by default).
+- **Validate** against a versioned event taxonomy (`taxonomy.yaml`).
+- **Route** with glob patterns (`routing-rules.yaml`), hot-reloaded without restart.
+- **Dispatch** to n8n webhooks, conductor state, or direct actions.
+- **Recover** — failed deliveries land in a SQLite dead-letter queue with replay.
+- **Observe** — logs every routing decision, tracks workflow health against SLA,
+  propagates correlation IDs, and serves a small dashboard page at `/` (known gap:
+  the page cannot send the router token, so with auth on it answers 401; use the JSON
+  endpoints).
+- **Retain** — prunes and archives its own database on a schedule or via
+  `POST /admin/prune`, so nothing else ever has to open the file.
+- **Authenticate** — every route except `/health`, `/metrics` and `/static/*` needs a bearer token.
+
+## Configuration
+
+The service reads three YAML files from `EVENTS_DIR`:
+
+| File | Purpose |
+|------|---------|
+| `taxonomy.yaml` | Event categories + payload schemas |
+| `routing-rules.yaml` | Event → consumer routing (glob patterns) |
+| `workflow-registry.yaml` | Known n8n workflows + SLAs |
+
+Working examples ship in [`config.example/`](config.example/). Copy them to your events
+directory and point the service at it:
+
+```bash
+mkdir -p ~/.config/event-router
+cp config.example/*.yaml ~/.config/event-router/
+export EVENTS_DIR=~/.config/event-router
+```
+
+`EVENTS_DIR` defaults to `~/.claude/events` if unset. `DLQ_PATH` overrides the
+dead-letter-queue location.
+
+## Run it
+
+The router refuses every request except `/health`, `/metrics` and `/static/*` until
+`EVENT_ROUTER_TOKEN` is set (fail closed):
+
+```bash
+pip install -r requirements.txt
+export EVENTS_DIR=~/.config/event-router   # holding the 3 yaml files
+export EVENT_ROUTER_TOKEN=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+uvicorn app.main:app --host 127.0.0.1 --port 8085
+```
+
+Or via Docker:
+
+```bash
+docker build -t bulletproof-event-router .
+docker run -p 127.0.0.1:8085:8085 -e EVENTS_DIR=/config -e EVENT_ROUTER_TOKEN \
+  -v $PWD/config.example:/config:ro -v event-router-data:/events bulletproof-event-router
+```
+
+Emit an event. Every event needs `category`, `type`, `source`, and a `payload`
+(the `category` must be a taxonomy key with no dots):
+
+```bash
+curl -X POST http://localhost:8085/events \
+  -H "Authorization: Bearer $EVENT_ROUTER_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"category":"session","type":"start","source":"my-app","payload":{"session_id":"abc"}}'
+```
+
+`POST /events` answers **202**. The body is the routing decision
+(`{"status":"routed","matched_rules":[...],"consumers_targeted":N,...}`) if routing
+finished within 50 ms, otherwise `{"status":"queued"}` while routing completes in the
+background. Use `POST /events/sync` to always get the decision.
+
+## Environment
+
+| Var | Default | Purpose |
+|-----|---------|---------|
+| `EVENT_ROUTER_TOKEN` | (unset) | **Required.** Bearer token for every route except `/health`, `/metrics`, `/static/*`. Unset = 503. |
+| `EVENT_ROUTER_ADMIN_TOKEN` | (unset) | Optional separate token for `/admin/*` (prune). |
+| `EVENTS_DIR` | `~/.claude/events` | Directory holding the 3 YAML configs |
+| `DLQ_PATH` | `$EVENTS_DIR/dead-letter-queue.sqlite` | The router's SQLite database (DLQ, routing log, health) |
+| `N8N_BASE_URL` | `http://localhost:5678` | n8n base for webhook dispatch |
+| `PRUNE_INTERVAL_SECONDS` | `86400` | Built-in retention schedule (`0` = off) |
+| `EVENT_DB_RETENTION_DAYS` / `EVENT_DB_MAX_SIZE_MB` | `30` / `100` | Retention fallbacks (`routing-rules.yaml` `dead_letter:` wins) |
+
+The full list (SQLite tuning, archives, runtime clients) is in
+[docs/ADMINISTRATOR.md](docs/ADMINISTRATOR.md) and [`.env.example`](.env.example).
+
+## One writer: nothing else opens the database
+
+The router is the **only** program that may open its SQLite file — not a host cron
+job, not a read-only poller, not `docker exec` into the container. Reads go through
+`GET /events?after_id=…`; retention runs inside the router (scheduled, or
+`POST /admin/prune`). Earlier versions pruned from the host while the container wrote
+the same WAL-mode file over a Docker Desktop bind mount; that corrupted the database
+and crashed the router with exit 135. Details:
+[docs/ADMINISTRATOR.md](docs/ADMINISTRATOR.md#the-single-writer-rule-read-this-first).
+
+## Runtime layer (`runtime/`)
+
+The router receives events — something has to *send* them. The `runtime/` directory
+bundles the pieces that produce and mirror events, so the system is turnkey. Every
+script sends `EVENT_ROUTER_TOKEN` (or reads it from `EVENT_ROUTER_TOKEN_FILE`), and
+none of them opens the router database:
+
+| Script | Role |
+|--------|------|
+| `hook-dispatch.py` | Reads a Claude Code hook payload from stdin and POSTs a derived event to the router. Wire this into your hooks. |
+| `emit-event.sh` | Fire-and-forget CLI emitter: `emit-event.sh <category> <type> <payload-json>`. Never blocks. |
+| `bridge-daemon.py` | Optional. Tails the routing log through the API and mirrors events into downstream consumers (runtime-security, a data-plane Postgres, metrics-engine cost backfill, economics live rate). **All downstream targets are opt-in** — each is skipped unless its URL/DSN env var is set, except the n8n workflow-health sync: `launch-bridge.sh` reads `N8N_API_KEY` from a local container named `n8n` (`N8N_CONTAINER`, set it empty to turn this off). |
+| `launch-bridge.sh` | Portable wrapper that collects the bridge's secrets and runs the bridge daemon. |
+| `prune_event_db.py` / `prune-event-db.sh` | Optional scheduler entry point: asks the router to prune (`POST /admin/prune`). |
+| `n8n-health-poller.py` | Polls n8n executions and updates the router's workflow-health table. |
+
+Hooks read the token from `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/event-router-token`
+(Claude Code may run them with a scrubbed environment). Create that file mode 0600
+before the token goes in:
+
+```bash
+CFG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+mkdir -p "$CFG/state"
+install -m 600 /dev/null "$CFG/state/event-router-token"
+printf '%s\n' "$EVENT_ROUTER_TOKEN" > "$CFG/state/event-router-token"
+ls -l "$CFG/state/event-router-token"    # → -rw------- (owner read/write only)
+```
+
+`hook-dispatch.py` prints one stderr warning (never the token) if the file is group- or
+world-readable, and still delivers the event.
+
+**The bridge's downstream integrations are all optional.** Out of the box the bridge
+does nothing harmful — it only writes to runtime-security / data-plane / metrics /
+economics if you set `RUNTIME_SECURITY_URL`, `DATA_PLANE_DSN`, `ECONOMICS_DSN`, etc.
+Unset = that mirror is skipped. The one exception is the n8n health sync, which
+`launch-bridge.sh` enables when a local container named `N8N_CONTAINER` (default `n8n`)
+holds an `N8N_API_KEY`; set `N8N_CONTAINER=` to keep it off. No credentials are
+shipped; see `.env.example`.
+Default paths derive from `CLAUDE_CONFIG_DIR` (default `~/.claude`).
+
+### Emit an event from a hook
+
+```bash
+# fire-and-forget from any hook or script (EVENT_ROUTER_TOKEN exported):
+runtime/emit-event.sh session start '{"session_id":"abc"}'
+```
+
+## Versioning & updates
+
+The version lives in one place, [`app/__init__.py`](app/__init__.py), and is reported by
+`GET /health` and the OpenAPI document. Changes and any config migration a user must do
+are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+Apache-2.0 © 2026 bulletproofsoftware-ai. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

@@ -1,0 +1,5 @@
+# Test + runtime-bridge dependencies. The router image needs only requirements.txt.
+-r requirements.txt
+pytest==9.2.0
+# runtime/bridge-daemon.py imports psycopg2 (its Postgres mirrors are opt-in)
+psycopg2-binary==2.9.13

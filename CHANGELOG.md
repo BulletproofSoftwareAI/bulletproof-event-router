@@ -1,0 +1,157 @@
+# Changelog
+
+All notable changes to bulletproof-event-router. The version source is
+`app/__init__.py` (`__version__`), reported by `GET /health`. Versions follow semver.
+
+## 1.1.2 — 2026-11-04 release-audit fix round 2
+
+### Documentation
+- docs/SBOM.md now matches `requirements.txt` and the resolved runtime set: seven direct
+  pins (`starlette` is pinned directly), 17 transitive (`annotated-doc` and
+  `typing-inspection` added, `sniffio` removed), 24 in total. It also says the CycloneDX
+  JSON lists five test-only components the image does not install.
+- docs/INSTALL.md lists `/static/*` with `/health` and `/metrics` as the paths served
+  without a token.
+
+## 1.1.1 — 2026-11-04 release-audit fix round
+
+### Fixed
+- **Unknown direct actions were silent successes.** A `direct` consumer whose `action`
+  is not `log_event` or `broadcast_ws` returned success without logging, so the example
+  config's `notify_operator` alerts (governance.violation, security.threat_detected,
+  security.lockdown, recovery.escalated) were recorded `ok` and reached nobody. It is now
+  a logged failure: the consumer is recorded `fail:`, the event goes to the DLQ and the
+  route result is `all_failed` when nothing else succeeded.
+- **Conductor `action:` overwrote counters.** A conductor consumer with an `action`
+  (e.g. `increment_counter`) assigned the whole event to `field`, replacing the counter.
+  The only state operation is "assign the event to `field`" (no `action`, or
+  `action: set`); any other action now fails without writing the file.
+- **Exhausted DLQ entries could never be replayed.** `POST /dlq/{id}/replay` and bulk
+  `POST /dlq/replay` refused every `exhausted` row. A manual replay now re-delivers it;
+  the automatic worker still stops at `DLQ_MAX_RETRIES`.
+- **Bridge died at startup when the lineage Postgres was down.** The first
+  `DATA_PLANE_DSN` connect sat outside the loop's error handling. It now logs, retries
+  every cycle, and holds the router cursor while lineage is configured but unreachable.
+- **Example config used features the router does not have.** `config.example/routing-rules.yaml`
+  now uses only implemented actions and keys: no `notify_operator` / `log_and_alert` /
+  `audit_trail` / `log` / `log_and_route`, no conductor `action:`, no `message:` /
+  `level:` / `priority:` templates, no webhook `auth_method` / `auth_secret_env`
+  (outbound webhooks are unsigned), no unread `global:` knobs or `dead_letter:` schema.
+  The `wildcard_routes:` block, which the router never read, is merged into `routes:`.
+
+### Documentation
+- SECURITY.md: supported line is `1.1.x`; every route except `/health`, `/metrics` and
+  `/static/*` (including `POST /events`) needs the router token; the full secrets list;
+  what the database and archives store and for how long; outbound webhooks are unsigned.
+- README / OVERVIEW / HOW-TO-USE / ADMINISTRATOR: the dashboard page answers 401 with
+  auth on (known gap); `POST /events` answers 202 with the decision or `queued`; DLQ
+  retries have no backoff and exhausted entries can be replayed by hand; `url_env`
+  overrides `url`; the conductor consumer only assigns the event to `field`; glob rules
+  live under `routes:`; prune `--dry-run` does not estimate the size trim; the bridge
+  survives a lineage Postgres that is down at start; the n8n health sync is on when a
+  local `n8n` container holds a key.
+- INSTALL: seven pinned dependencies (adds `starlette`), compose runs the router only,
+  native run binds `127.0.0.1`, current test count.
+- media/system-overview.md corrected; README notes that the generated deck and video
+  predate 1.1.0 and are out of date where they differ from the docs.
+- Removed internal planning labels from the dashboard header and example config, and
+  deployment-specific wording from a bridge comment and the scan report.
+
+### Removed
+- `DLQ_BACKOFF_MS_BASE`: it was read and never used; the DLQ worker retries every
+  `DLQ_RETRY_INTERVAL_SECONDS` with no backoff. Setting it has no effect.
+- `/healthz` and `/readyz` from the unauthenticated path list; no route ever served them.
+
+## 1.1.0 — 2026-10-29 dogfood port
+
+### Fixed
+- **Database corruption / container exit 135.** The retention job and the bridge used
+  to open the router's WAL-mode SQLite file from the host while the router container
+  wrote it through a Docker Desktop bind mount; SQLite's shared-memory WAL index is not
+  reliable across that boundary. The router is now the database's **only** opener:
+  - Retention runs inside the router (`app/retention.py`): a built-in scheduler
+    (`PRUNE_INTERVAL_SECONDS`, default daily) and an authenticated `POST /admin/prune`
+    (`?dry_run=true` to preview; `GET /admin/prune` shows policy and last result).
+    Deletes run in short batches and archive rows to `.jsonl.gz` first.
+  - Every service connection sets `busy_timeout` (`SQLITE_BUSY_TIMEOUT_MS`, 30 s), so
+    ingest waits for a prune batch instead of failing with "database is locked".
+  - `runtime/bridge-daemon.py` reads the routing log with `GET /events?after_id=N`
+    instead of opening the file (no host read-only open, no `docker exec`).
+  - `runtime/prune_event_db.py` / `prune-event-db.sh` are now API clients for
+    `POST /admin/prune`; they never open the database.
+  - New regression test `tests/test_single_writer_api.py`: a prune runs while four
+    writers ingest against a real router process; `PRAGMA integrity_check` must be `ok`
+    and no event may be lost.
+
+### Added
+- `GET /events?after_id=<id>` — ascending cursor over the routing log.
+- `EVENT_ROUTER_ADMIN_TOKEN` — optional separate token for `/admin/*`.
+- `SQLITE_JOURNAL_MODE` (default `WAL`), `SQLITE_BUSY_TIMEOUT_MS`,
+  `EVENT_DB_RETENTION_DAYS`, `EVENT_DB_MAX_SIZE_MB`, `PRUNE_INTERVAL_SECONDS`,
+  `PRUNE_INITIAL_DELAY_SECONDS`, `PRUNE_BATCH_ROWS`, `EVENT_ARCHIVE_DIR`,
+  `EVENT_ARCHIVE_RETENTION_DAYS`.
+- `GET /health` reports `version`.
+- Runtime layer ported from the maintainers' live deployment:
+  - bridge: metrics-engine cost backfill over HMAC-signed HTTP
+    (`METRICS_ENGINE_BASE_URL`, `METRICS_BACKFILL_HMAC_SECRET`) replacing the direct
+    write into the metrics SQLite file; fail-closed Postgres credentials
+    (`OBSERVABILITY_BRIDGE_PG_PASSWORD`, passed as a keyword, never in a DSN; exit 78 when a
+    DSN is set without one); reused economics connection; capped state file; startup
+    notification that waits for the network (`NOTIFY_PROBE_HOST`).
+  - `launch-bridge.sh`: collects `EVENT_ROUTER_TOKEN`, HMAC secrets and the Postgres
+    password from the environment or `BRIDGE_ENV_FILE`; `BRIDGE_DRY_RUN=1` lists which are
+    present (names only).
+  - All runtime clients (`hook-dispatch.py`, `emit-event.sh`, `bridge-daemon.py`,
+    `n8n-health-poller.py`, `prune_event_db.py`) send the router token
+    (`EVENT_ROUTER_TOKEN`, or `EVENT_ROUTER_TOKEN_FILE`). `emit-event.sh` passes it to curl
+    on stdin so it never appears in the process list.
+- `requirements-dev.txt` (pytest, psycopg2-binary) and the runtime test suite under
+  `tests/runtime/`.
+- `hook-dispatch.py` warns once on stderr when the router token file is group- or
+  world-readable (advisory only: the event is still sent and the hook exits 0; the
+  message never contains the token). README, INSTALL.md and ADMINISTRATOR.md now give
+  the exact command to create the token file with mode 0600. **Migration:** if you made
+  the file with a plain `echo … >`, run `chmod 600` on it.
+- Tests: `POST /events` without a token or with a wrong token gets 401 (ingest token
+  gets 202); the bridge resolves its state file and token file under
+  `CLAUDE_CONFIG_DIR`; the token-file permission warning (and that it never prints the
+  token).
+
+### Changed
+- Bridge downstreams are now genuinely opt-in: `RUNTIME_SECURITY_URL`, `DATA_PLANE_DSN`
+  and `ECONOMICS_DSN` default to blank (off). Previously some had localhost defaults.
+- Runtime default paths derive from `CLAUDE_CONFIG_DIR` (default `~/.claude`): bridge state
+  `observability/bridge-state.json`, prune log `logs/event-db-prune.log`, workflow registry
+  `${EVENTS_DIR:-$CLAUDE_CONFIG_DIR/events}/workflow-registry.yaml`.
+- `docker-compose.yml`: database in the named volume `event-router-data` (was a `./data`
+  bind mount that host tools could open), explicit `DLQ_PATH` and `EVENT_ARCHIVE_DIR`,
+  port published on `127.0.0.1` only.
+- Docs: token on every example, single-writer rule, retention, backup procedure.
+
+### Removed
+- The bridge's fabricated per-dispatch cost event (`_post_economics_cost`, fixed token
+  counts) — it wrote invented spend into the economics table. `ECONOMICS_BASE_URL` and
+  `METRICS_SQLITE_PATH` are gone with it.
+- The bridge's host-side SQLite reader (`EVENT_ROUTER_DB`).
+
+### Migration (do this before upgrading)
+1. **Give every sender the token before the 1.1.0 router (or any build with auth) goes
+   live.** The router answers 401 without it and 503 if it has no token configured.
+   Senders include your hooks (`hook-dispatch.py`, `emit-event.sh`), the bridge
+   (`launch-bridge.sh` reads it from the environment or `BRIDGE_ENV_FILE`), the n8n poller,
+   n8n workflows and any service that posts to `/events` or `/workflows/*/health`.
+2. **Stop every host-side job that opens the database** (old `prune-event-db.sh`, old
+   bridge versions, ad-hoc `sqlite3` sessions). Point schedulers at the new
+   `runtime/prune-event-db.sh`, or rely on the built-in scheduler.
+3. Bridge state files carry over unchanged (the cursor is the routing-log `id`). If you
+   relied on the bridge's built-in Postgres/runtime-security defaults, set
+   `DATA_PLANE_DSN`, `ECONOMICS_DSN` and `RUNTIME_SECURITY_URL` explicitly. If you used the
+   old default state path, set `BRIDGE_STATE` to it.
+4. Compose users moving from a bind mount: stop the router, copy the database into the
+   `event-router-data` volume, then start the new version.
+
+## 1.0.0 — 2026-07-27
+
+Initial public layout: FastAPI router, taxonomy validation, glob routing with hot
+reload, n8n/state/direct dispatch, SQLite DLQ with replay, delayed dispatch with dedup,
+workflow health with HMAC writes, ingest/stream token, runtime layer snapshot.

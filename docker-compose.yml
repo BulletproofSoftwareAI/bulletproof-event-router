@@ -1,0 +1,29 @@
+# event-router. Settings come from .env (copy .env.example); EVENT_ROUTER_TOKEN is required.
+#
+# The database lives in a NAMED VOLUME on purpose: the router is its only writer, and
+# nothing on the host may open the file (not even read-only). Read the routing log with
+# GET /events, and prune with POST /admin/prune or the built-in scheduler. Do not switch
+# this to a bind mount so that host tools can reach the file; that is the setup that
+# corrupted the database (SQLite WAL across the Docker Desktop file share, exit 135).
+services:
+  event-router:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      EVENTS_DIR: /config
+      DLQ_PATH: /app/data/dead-letter-queue.sqlite
+      EVENT_ARCHIVE_DIR: /app/data/archives
+    volumes:
+      - ./config.example:/config:ro
+      - event-router-data:/app/data
+    ports:
+      - "127.0.0.1:${EVENT_ROUTER_PORT:-8085}:8085"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8085/health').read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  event-router-data:
