@@ -16,7 +16,7 @@ When a new minor or major release ships, the previous minor remains supported fo
 **Please do NOT open a public GitHub issue for security vulnerabilities.** Public disclosure before a fix is available puts users at risk.
 
 Report vulnerabilities privately via
-[GitHub Security Advisories](https://github.com/bulletproofsoftware-ai/bulletproof-event-router/security/advisories/new)
+[GitHub Security Advisories](https://github.com/BulletproofSoftwareAI/bulletproof-event-router/security/advisories/new)
 ("Report a vulnerability" on the repository's Security tab).
 
 Include the following in your report:
