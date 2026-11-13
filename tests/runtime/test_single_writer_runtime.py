@@ -33,7 +33,11 @@ class TestNoRuntimeScriptOpensTheDatabase(unittest.TestCase):
                                  f"{path.name} imports sqlite3")
 
     def test_no_runtime_file_names_the_router_db_or_execs_into_the_container(self):
-        for path in sorted(RUNTIME_DIR.iterdir()):
+        # Every source file under runtime/, at any depth; bytecode caches are not sources.
+        sources = [p for p in RUNTIME_DIR.rglob("*")
+                   if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"]
+        self.assertTrue(sources, "no runtime sources found")
+        for path in sorted(sources):
             src = path.read_text()
             self.assertNotIn(ROUTER_DB_NAME, src, path.name)
             self.assertNotIn("EVENT_ROUTER_DB", src, path.name)
