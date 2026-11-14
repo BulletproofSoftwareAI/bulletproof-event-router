@@ -3,6 +3,29 @@
 All notable changes to bulletproof-event-router. The version source is
 `app/__init__.py` (`__version__`), reported by `GET /health`. Versions follow semver.
 
+## 1.1.3 — 2026-11-14 CI test step is blocking
+
+No change to the router or the runtime scripts: CI, one test and a link.
+
+### Changed
+- **CI fails when a test fails (#3).** The test step in `.github/workflows/ci.yml` no longer
+  swallows pytest's exit status, so CI now fails when any test fails or when pytest
+  collects nothing. Nothing in the product changes.
+- `tests/runtime/test_single_writer_runtime.py`:
+  `test_no_runtime_file_names_the_router_db_or_execs_into_the_container` read every entry
+  of `runtime/` as text and crashed with `IsADirectoryError` on `runtime/__pycache__`,
+  which CI's compile step creates, before checking anything. It now reads every regular
+  file under `runtime/` at any depth, leaves out `__pycache__` and `*.pyc`, and fails if
+  it finds no sources. The four assertions are unchanged (#3).
+- The `ci` job and the CodeQL `gate` job run on the self-hosted runner named by the
+  repository variable `BP_RUNNER_LINUX`, and on `ubuntu-latest` when the variable is not
+  set. CodeQL `analyze` stays on `ubuntu-latest` (#2).
+- CodeQL analysis is skipped while the repository is private, where code scanning is
+  unavailable (#1).
+
+### Documentation
+- The repository link in SECURITY.md points at the `BulletproofSoftwareAI` organization.
+
 ## 1.1.2 — 2026-11-04 release-audit fix round 2
 
 ### Documentation
