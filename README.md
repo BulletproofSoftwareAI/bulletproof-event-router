@@ -66,6 +66,21 @@ export EVENT_ROUTER_TOKEN=$(python3 -c "import secrets; print(secrets.token_urls
 uvicorn app.main:app --host 127.0.0.1 --port 8085
 ```
 
+Or with Docker Compose (the example config, a named volume for the database, and
+`127.0.0.1:8085`; set `EVENT_ROUTER_PORT` in `.env` to move the host port):
+
+```bash
+cp .env.example .env
+python3 -c "import secrets; print('EVENT_ROUTER_TOKEN=' + secrets.token_urlsafe(32))" >> .env
+docker compose up -d --build
+curl -s http://127.0.0.1:8085/health
+export EVENT_ROUTER_TOKEN=$(sed -n 's/^EVENT_ROUTER_TOKEN=//p' .env | tail -1)
+```
+
+The example config needs nothing else: its n8n webhook handlers ship commented out,
+so events route without n8n and nothing lands in the dead-letter queue. Port 8085 is
+this repo's row in the suite's shared [port table](https://github.com/BulletproofSoftwareAI/bulletproof-marketplace/blob/main/PORTS.md).
+
 Or via Docker:
 
 ```bash
