@@ -108,7 +108,6 @@ routes:
       - type: direct
         action: log_event
       - type: conductor
-        action: update_session_tracking
         field: "event_routing.last_event"
 ```
 
@@ -275,10 +274,10 @@ curl http://localhost:8085/metrics   # counters, P99 latency, per-category, ws c
 | `GET` | `/metrics` | Runtime metrics. No token. |
 | `GET` | `/health` | Liveness (includes `version`). No token. |
 | `WS` | `/ws` | Live event stream (token via header, bearer, or `?token=`). |
-
-All routes not marked "No token" require `EVENT_ROUTER_TOKEN`; `/admin/*` requires
-`EVENT_ROUTER_ADMIN_TOKEN` when one is configured.
 | `GET` | `/` | Dashboard. |
+
+All routes not marked "No token" require `EVENT_ROUTER_TOKEN` (`/static/*` needs none
+either); `/admin/*` requires `EVENT_ROUTER_ADMIN_TOKEN` when one is configured.
 
 ---
 

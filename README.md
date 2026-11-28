@@ -176,6 +176,26 @@ Default paths derive from `CLAUDE_CONFIG_DIR` (default `~/.claude`).
 runtime/emit-event.sh session start '{"session_id":"abc"}'
 ```
 
+## Place in the Bulletproof suite
+
+The router is a component of
+[bulletproofsoftware](https://github.com/BulletproofSoftwareAI/bulletproofsoftware), which
+runs the Bulletproof tools as one Docker Compose stack. Its
+[v1.0.0](https://github.com/BulletproofSoftwareAI/bulletproofsoftware/releases/tag/v1.0.0)
+release (2026-11-28) records:
+
+- `components.lock` pins this repository at tag `v1.1.3`
+  (`e6a6e87f35a46d4a0592426b479f49194d8e709a`), for the `python-services` image. `v1.1.4`
+  (the standalone install) is not in that release.
+- The stack takes `app/`, `requirements.txt` and `config.example/taxonomy.yaml` from this
+  repository, with routing rules and a workflow registry of its own. It does not take
+  `runtime/`: none of the hook, bridge or poller scripts runs in the stack.
+- The router runs in its own `event-router` container, with `DLQ_PATH` and the archives on
+  the `event-router-data` volume and its token read from a secret file. The stack's front door
+  serves it under `/api/event-router/`, stripping the prefix, once setup is complete; the
+  router's own bearer token still guards it there. The front door answers `/metrics` and
+  `/static/*` under that prefix with 404.
+
 ## Versioning & updates
 
 The version lives in one place, [`app/__init__.py`](app/__init__.py), and is reported by
