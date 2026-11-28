@@ -3,7 +3,7 @@
 All notable changes to bulletproof-event-router. The version source is
 `app/__init__.py` (`__version__`), reported by `GET /health`. Versions follow semver.
 
-## Unreleased
+## 1.1.4 — 2026-11-28 standalone install: routes without n8n, compose quick start
 
 ### Changed
 - `config.example/routing-rules.yaml` ships its two n8n webhook handlers (`session.end`,
@@ -11,6 +11,10 @@ All notable changes to bulletproof-event-router. The version source is
   leaves the dead-letter queue empty. Uncomment them once the workflows exist.
 - README: a Docker Compose quick start (`.env` with a generated token, `docker compose up`)
   and the shared port-table link.
+
+### Build
+- The Dockerfile's base image is pinned by digest:
+  `python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016`.
 
 ## 1.1.3 — 2026-11-14 CI test step is blocking
 
