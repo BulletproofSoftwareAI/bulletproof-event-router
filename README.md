@@ -71,7 +71,7 @@ Or with Docker Compose (the example config, a named volume for the database, and
 ```bash
 cp .env.example .env
 python3 -c "import secrets; print('EVENT_ROUTER_TOKEN=' + secrets.token_urlsafe(32))" >> .env
-docker compose up -d --build
+docker compose up -d   # pulls the published image (pinned by digest in docker-compose.yml)
 curl -s http://127.0.0.1:8085/health
 export EVENT_ROUTER_TOKEN=$(sed -n 's/^EVENT_ROUTER_TOKEN=//p' .env | tail -1)
 ```
