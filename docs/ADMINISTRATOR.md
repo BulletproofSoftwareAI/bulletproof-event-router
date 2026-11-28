@@ -90,7 +90,7 @@ Every runtime client sends `EVENT_ROUTER_TOKEN` (or reads it from the file named
 
 ## Security & trust model
 
-**Every route except health/metrics requires `EVENT_ROUTER_TOKEN`.** The token is
+**Every route except `/health`, `/metrics` and `/static/*` requires `EVENT_ROUTER_TOKEN`.** The token is
 compared in constant time; the WebSocket stream checks it during the handshake
 (header, bearer, or `?token=`). Without a configured token the router refuses all
 non-health traffic with 503 rather than running open.

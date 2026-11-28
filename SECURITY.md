@@ -71,6 +71,6 @@ Understanding what this service does and does not defend against.
 ## Security Practices in This Repository
 
 - Dependencies are version-pinned in `requirements.txt`.
-- CI compiles every Python file and runs the test suite on each push. Note that the test step is currently advisory: it reports failures as a warning rather than failing the build.
+- CI compiles every Python file and runs the test suite on each push and pull request to `main`; a failing test fails the build.
 - GitHub Actions are pinned to full commit SHAs.
 - No credentials, private hostnames, or environment-specific endpoints are committed; configuration ships as `.example` files with placeholder values.

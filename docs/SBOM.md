@@ -1,6 +1,6 @@
 # Software Bill of Materials — bulletproof-event-router
 
-A machine-readable CycloneDX 1.5 SBOM ships alongside this document:
+A machine-readable CycloneDX 1.6 SBOM ships alongside this document:
 [`bulletproof-event-router.cyclonedx.json`](bulletproof-event-router.cyclonedx.json).
 
 The component set was resolved from the pinned [`requirements.txt`](../requirements.txt)
@@ -90,8 +90,8 @@ unless `DATA_PLANE_DSN` is set. Install it separately only if you enable that mi
 
 ## Base image
 
-- **`python:3.12-slim`** — digest observed at build time:
-  `python@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de`
+- **`python:3.12-slim`**, pinned by digest in the [`Dockerfile`](../Dockerfile):
+  `python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016`
 - The container adds a non-root `appuser` (uid 10001) and runs as that user.
 - No system packages are installed beyond the Debian slim base and the pip wheels above.
 
