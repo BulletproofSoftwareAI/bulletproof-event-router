@@ -13,6 +13,12 @@
 #              consumer is recorded `fail:` and the event goes to the DLQ.
 # Outbound webhooks are unsigned: there is no per-webhook auth or signing option.
 # `description:` is free-text for the reader.
+#
+# Works without n8n: every handler that is switched on below is a direct or conductor
+# handler, so a fresh install routes every event and the dead-letter queue stays empty.
+# The two n8n webhook handlers are shipped commented out (session.end, agent.complete).
+# Uncomment one once its workflow exists; a webhook that cannot be reached fails and
+# its event goes to the DLQ for retry.
 
 version: "1.0"
 description: "Event routing rules mapping system events to n8n webhooks, state updates, and direct actions"
@@ -33,12 +39,13 @@ routes:
 
   - event: "session.end"
     handlers:
-      - type: webhook
-        target: "session-extraction"
-        url_env: "N8N_WEBHOOK_SESSION_EXTRACTION"
-        delay_seconds: 7200
-        dedup_key: session_id
-        description: "Extract session memories after 2h cooldown"
+      # n8n example (off by default; uncomment once the workflow exists):
+      # - type: webhook
+      #   target: "session-extraction"
+      #   url_env: "N8N_WEBHOOK_SESSION_EXTRACTION"
+      #   delay_seconds: 7200
+      #   dedup_key: session_id
+      #   description: "Extract session memories after 2h cooldown"
       - type: direct
         action: log_event
 
@@ -60,10 +67,11 @@ routes:
       - type: conductor
         field: "event_routing.last_complete"
         description: "Latest completion event, for outcome measurement"
-      - type: webhook
-        target: agent-output-visual-formatter
-        url: "http://n8n:5678/webhook/agent-visual-format"
-        description: "Format agent output for dashboard display"
+      # n8n example (off by default; uncomment once the workflow exists):
+      # - type: webhook
+      #   target: agent-output-visual-formatter
+      #   url: "http://n8n:5678/webhook/agent-visual-format"
+      #   description: "Format agent output for dashboard display"
       - type: direct
         action: log_event
 

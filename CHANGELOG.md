@@ -3,6 +3,15 @@
 All notable changes to bulletproof-event-router. The version source is
 `app/__init__.py` (`__version__`), reported by `GET /health`. Versions follow semver.
 
+## Unreleased
+
+### Changed
+- `config.example/routing-rules.yaml` ships its two n8n webhook handlers (`session.end`,
+  `agent.complete`) commented out, so a fresh install without n8n routes every event and
+  leaves the dead-letter queue empty. Uncomment them once the workflows exist.
+- README: a Docker Compose quick start (`.env` with a generated token, `docker compose up`)
+  and the shared port-table link.
+
 ## 1.1.3 — 2026-11-14 CI test step is blocking
 
 No change to the router or the runtime scripts: CI, one test and a link.
