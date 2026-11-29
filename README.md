@@ -6,10 +6,9 @@
 
 > 📺 **Media:** a generated slide deck, explainer video, and briefing document live in
 > [`media/`](media/). Full documentation is in [`docs/`](docs/) (start with
-> [OVERVIEW](docs/OVERVIEW.md)). The deck and video were generated before 1.1.0 and are
-> out of date where they differ from the docs: they describe `POST /events` as
-> unauthenticated, DLQ retries with exponential backoff, and six dependencies. The docs
-> are authoritative.
+> [OVERVIEW](docs/OVERVIEW.md)). The infographic, deck, video and briefing describe 1.1.3 as
+> shipped in Bulletproof suite v1.0.0 (2026-11-28); the docs describe the current release
+> and are authoritative.
 
 `bulletproof-event-router` is a FastAPI service that gives a multi-agent system a single
 place to emit events and have them routed. It validates events against a taxonomy,
