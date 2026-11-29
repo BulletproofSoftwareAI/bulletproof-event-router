@@ -77,7 +77,8 @@ only program that opens its database, and a bind mount invites host tools to ope
 
 ## 2c. Run with Docker Compose
 
-[`docker-compose.yml`](../docker-compose.yml) builds the router, loads `.env`, mounts
+[`docker-compose.yml`](../docker-compose.yml) pulls the router's release image (pinned by
+digest), loads `.env`, mounts
 `config.example/` read-only, and persists the database in the named volume
 `event-router-data`. Copy the env template first and set `EVENT_ROUTER_TOKEN`:
 

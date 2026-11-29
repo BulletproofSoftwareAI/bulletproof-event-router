@@ -7,7 +7,8 @@
 # corrupted the database (SQLite WAL across the Docker Desktop file share, exit 135).
 services:
   event-router:
-    build: .
+    # The published release image, pinned by digest (built from this repo's release tag).
+    image: ghcr.io/bulletproofsoftware-ai/bulletproof-event-router:1.1.4@sha256:1a79c0642636976f0bd154ae54ab5580a62a9c8c1167b02a07640f79d7ef31fa
     restart: unless-stopped
     env_file: .env
     environment:
