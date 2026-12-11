@@ -16,6 +16,8 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && python -m pip uninstall -y pip
 
 COPY app /app/app
+# Served at GET /contracts/events/v1.
+COPY contracts /app/contracts
 
 # Run as a non-root user (CIS-DI-0001 / opengrep missing-user).
 # Pre-create the writable mount points and hand them to the unprivileged user so the
