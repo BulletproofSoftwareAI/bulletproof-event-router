@@ -257,3 +257,49 @@ def test_stored_dlq_entries_cannot_poison_the_retry_loop(router, monkeypatch):
         state = dict(conn.execute("SELECT event_id, status || ':' || retry_count FROM dlq").fetchall())
     assert state == {"bad-surrogate": "retrying:1", "bad-nan": "retrying:1", "good": "replayed:1"}
     assert len(delivered) == 1
+
+
+# --- Resource use and integer range ---
+
+def test_validator_memory_stays_below_the_input_size(router):
+    """Deep and wide payloads must not make the walk build a path string per element."""
+    import tracemalloc
+
+    main, _, _ = router
+    payload: Any = [0] * 200_000
+    for _ in range(900):
+        payload = {"k" * 76: payload}
+    tracemalloc.start()
+    try:
+        assert main._unencodable(payload) is None
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 5_000_000, f"validator peak {peak} bytes"
+
+
+def test_problem_deep_in_a_wide_payload_is_found_with_its_path(router):
+    main, _, _ = router
+    payload: Any = [0] * 1000 + [{"x": float("inf")}]
+    for _ in range(3):
+        payload = {"lvl": payload}
+    assert main._unencodable(payload) == \
+        'contains a number that is not finite (NaN or Infinity) at ["lvl"]["lvl"]["lvl"][1000]["x"]'
+
+
+@pytest.mark.parametrize("after_id", [2**63, 10**30])
+def test_after_id_beyond_int64_is_a_422(router, after_id):
+    _, client, _ = router
+    resp = client.get("/events", params={"after_id": after_id}, headers=AUTH)
+    assert resp.status_code == 422, resp.text
+    assert client.get("/events", params={"after_id": 2**63 - 1}, headers=AUTH).status_code == 200
+
+
+@pytest.mark.parametrize("field", ["success_count_24h", "failure_count_24h", "sla_breaches_24h"])
+@pytest.mark.parametrize("value", [2**63, -(2**63) - 1, 10**30])
+def test_workflow_health_counts_beyond_int64_are_refused(router, field, value):
+    _, client, db = router
+    body = '{"last_status":"success","%s":%d}' % (field, value)
+    resp = client.post("/workflows/nightly/health", content=body, headers=_signed(body))
+    assert resp.status_code == 400, resp.text
+    assert _rows(db, "workflow_health") == 0

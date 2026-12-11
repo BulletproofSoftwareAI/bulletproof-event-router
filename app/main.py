@@ -124,6 +124,11 @@ _state: dict[str, Any] = {
 
 # --- Models ---
 
+# SQLite stores INTEGER as a signed 64-bit value; binding a larger Python int raises.
+SQLITE_INT_MIN = -(2**63)
+SQLITE_INT_MAX = 2**63 - 1
+
+
 def _has_lone_surrogate(text: str) -> bool:
     """True when ``text`` holds a lone UTF-16 surrogate (U+D800-U+DFFF).
 
@@ -138,33 +143,63 @@ def _has_lone_surrogate(text: str) -> bool:
     return False
 
 
+def _path_text(node: tuple[Any, Any] | None) -> str:
+    """Render a path node chain ``(parent, key or index)`` as ``["a"][1]["b"]``.
+    Keys are JSON-escaped (ASCII), so the text is always safe to echo."""
+    steps: list[str] = []
+    while node is not None:
+        node, step = node
+        steps.append(f"[{step}]" if isinstance(step, int) else f"[{json.dumps(step)[:80]}]")
+    return "".join(reversed(steps))
+
+
+def _scalar_problem(item: Any) -> str | None:
+    if isinstance(item, str) and _has_lone_surrogate(item):
+        return "contains a lone UTF-16 surrogate (U+D800-U+DFFF), which is not valid Unicode text"
+    if isinstance(item, float) and not math.isfinite(item):
+        return "contains a number that is not finite (NaN or Infinity)"
+    return None
+
+
 def _unencodable(value: Any) -> str | None:
     """Why ``value`` cannot be stored or re-sent as UTF-8 JSON, or None when it can.
 
     Refused: a string or object key holding a lone UTF-16 surrogate, and a number that is
     not finite (NaN, Infinity, or a literal such as 1e400 that overflows to infinity).
-    The walk is iterative, so a deeply nested payload cannot exhaust the stack. The
-    returned text names where the problem is and never repeats the offending value.
+    The walk is iterative, so a deeply nested payload cannot exhaust the stack. Scalars
+    are checked where they are found; only containers are queued, each with a link to
+    its parent, and the path is rendered once, when a problem is found. Memory therefore
+    stays below the size of the parsed input however deep or wide it is. The returned
+    text names where the problem is and never repeats the offending value.
     """
-    stack: list[tuple[Any, str]] = [(value, "")]
+    def found(problem: str, node: tuple[Any, Any] | None) -> str:
+        path = _path_text(node)
+        return f"{problem} at {path}" if path else problem
+
+    if not isinstance(value, (dict, list)):
+        problem = _scalar_problem(value)
+        return found(problem, None) if problem else None
+    stack: list[tuple[dict[Any, Any] | list[Any], tuple[Any, Any] | None]] = [(value, None)]
     while stack:
-        item, path = stack.pop()
-        where = f" at {path}" if path else ""
-        if isinstance(item, str):
-            if _has_lone_surrogate(item):
-                return f"contains a lone UTF-16 surrogate (U+D800-U+DFFF){where}, which is not valid Unicode text"
-        elif isinstance(item, float):
-            if not math.isfinite(item):
-                return f"contains a number that is not finite (NaN or Infinity){where}"
-        elif isinstance(item, dict):
-            for key, child in item.items():
+        container, node = stack.pop()
+        if isinstance(container, dict):
+            for key, child in container.items():
                 if isinstance(key, str) and _has_lone_surrogate(key):
-                    return f"contains an object key with a lone UTF-16 surrogate (U+D800-U+DFFF){where}"
-                label = json.dumps(key)[:80]  # ASCII-escaped, so it is safe to echo
-                stack.append((child, f"{path}[{label}]"))
-        elif isinstance(item, list):
-            for index, child in enumerate(item):
-                stack.append((child, f"{path}[{index}]"))
+                    return found("contains an object key with a lone UTF-16 surrogate (U+D800-U+DFFF)", node)
+                if isinstance(child, (dict, list)):
+                    stack.append((child, (node, key)))
+                else:
+                    problem = _scalar_problem(child)
+                    if problem:
+                        return found(problem, (node, key))
+        else:
+            for index, child in enumerate(container):
+                if isinstance(child, (dict, list)):
+                    stack.append((child, (node, index)))
+                else:
+                    problem = _scalar_problem(child)
+                    if problem:
+                        return found(problem, (node, index))
     return None
 
 
@@ -408,6 +443,14 @@ async def _dispatch_webhook(consumer: dict[str, Any], event: dict[str, Any]) -> 
         else:
             return False, "no webhook URL"
     try:
+        json.dumps(event, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (UnicodeEncodeError, ValueError) as exc:
+        # The body cannot be encoded as JSON: a lone surrogate or a non-finite number in an
+        # event stored before the router refused them (e.g. a DLQ entry). A recorded
+        # failure lets the DLQ count it toward its retry budget instead of raising out of
+        # the retry loop on every pass.
+        return False, f"event cannot be encoded as JSON ({type(exc).__name__})"
+    try:
         async with httpx.AsyncClient(timeout=WEBHOOK_TIMEOUT_SECONDS) as client:
             resp = await client.post(url, json=event)
             if 200 <= resp.status_code < 300:
@@ -415,12 +458,6 @@ async def _dispatch_webhook(consumer: dict[str, Any], event: dict[str, Any]) -> 
             return False, f"HTTP {resp.status_code}: {resp.text[:200]}"
     except httpx.RequestError as exc:
         return False, f"network: {exc}"
-    except (UnicodeEncodeError, ValueError) as exc:
-        # The body cannot be encoded as JSON: a lone surrogate or a non-finite number in an
-        # event stored before the router refused them (e.g. a DLQ entry). A recorded
-        # failure lets the DLQ count it toward its retry budget instead of raising out of
-        # the retry loop on every pass.
-        return False, f"event cannot be encoded as JSON ({type(exc).__name__})"
 
 
 async def _dispatch_state_update(consumer: dict[str, Any], event: dict[str, Any]) -> tuple[bool, str]:
@@ -1033,7 +1070,7 @@ async def emit_event_sync(event: IncomingEvent) -> JSONResponse:
 async def query_events(
     category: str | None = None,
     correlation_id: str | None = None,
-    after_id: int | None = Query(default=None, ge=0),
+    after_id: int | None = Query(default=None, ge=0, le=SQLITE_INT_MAX),
     limit: int = Query(default=100, ge=1, le=1000),
 ) -> dict[str, Any]:
     """Query the routing log.
@@ -1116,10 +1153,11 @@ class WorkflowHealthUpdate(BaseModel):
     """
     last_status: str
     last_run_timestamp: str | None = None
-    success_count_24h: int = 0
-    failure_count_24h: int = 0
+    # SQLite INTEGER is int64: a larger value raised OverflowError at the insert (HTTP 500).
+    success_count_24h: int = Field(default=0, ge=SQLITE_INT_MIN, le=SQLITE_INT_MAX)
+    failure_count_24h: int = Field(default=0, ge=SQLITE_INT_MIN, le=SQLITE_INT_MAX)
     avg_latency_ms: float = 0.0
-    sla_breaches_24h: int = 0
+    sla_breaches_24h: int = Field(default=0, ge=SQLITE_INT_MIN, le=SQLITE_INT_MAX)
 
     @field_validator("last_run_timestamp", "avg_latency_ms")
     @classmethod
