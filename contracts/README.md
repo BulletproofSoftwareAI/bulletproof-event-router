@@ -7,7 +7,7 @@ talking to.
 
 | Contract | File | Served at | sha256 of the file |
 |---|---|---|---|
-| events/v1 | [`events-v1.schema.json`](events-v1.schema.json) | `GET /contracts/events/v1` | `65ec91e3db107960531cb87ff975c92f2042cb83604c448be545af2d512dbecb` |
+| events/v1 | [`events-v1.schema.json`](events-v1.schema.json) | `GET /contracts/events/v1` | `8ddd2cb337d53ee2822d6734723ed58522f52d021e3b8287a09523bda4142134` |
 
 ## events/v1
 
@@ -114,7 +114,9 @@ events/v1 envelope.
 The whole audit event travels in the payload because the routing log does not keep
 `source` or the envelope `timestamp`. Carrying it whole makes the mapping lossless
 for push consumers (webhook body) and pull consumers (routing log) alike, including
-an empty `trace_id`. The lifted envelope fields let routing rules and the
+an empty `trace_id`. One exception predates this contract: a string holding a lone
+UTF-16 surrogate (for example `"\ud800"`, which JSON parsers may accept) cannot be
+stored in the routing log, and the router answers 500. The lifted envelope fields let routing rules and the
 correlation index work without opening the payload.
 
 ### What the schema enforces
@@ -135,7 +137,8 @@ gets no kernel checks.
 
 `format` keywords (`date-time`, `uuid`, `uri`) are annotations unless the validator
 asserts formats. Timestamps in events/v1 also carry a `pattern`, so every validator
-enforces RFC 3339 with an offset. `contentSchema` on the JSON-text columns is an
+enforces RFC 3339 with an offset. The pattern ends in `$(?!\n)` so Python's `re`
+(where `$` also matches before a final newline) and ECMA-262 validators agree. `contentSchema` on the JSON-text columns is an
 annotation too; the tests decode those columns and check them explicitly.
 
 ## Consumer tests

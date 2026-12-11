@@ -36,7 +36,7 @@ SCHEMA_PATH = REPO / "contracts" / "events-v1.schema.json"
 SCHEMA_ID = "urn:bulletproof:contract:events:v1"
 # Consumers vendor contracts/events-v1.schema.json and pin this digest. Changing the
 # file changes the contract: update contracts/README.md and every consumer's copy.
-EVENTS_V1_SHA256 = "65ec91e3db107960531cb87ff975c92f2042cb83604c448be545af2d512dbecb"
+EVENTS_V1_SHA256 = "8ddd2cb337d53ee2822d6734723ed58522f52d021e3b8287a09523bda4142134"
 # sha256 of the canonical JSON (sorted keys, no whitespace) of conductor-kernel
 # schemas/events/audit-event.schema.json at 672a8d1e (2026-11-06), embedded as
 # $defs/kernel_audit_event_v1.
@@ -329,6 +329,7 @@ INVALID_REQUESTS = [
     pytest.param(_BASE | {"severity": "high"}, False, id="unknown-top-level-field"),
     pytest.param(_BASE | {"timestamp": "yesterday"}, False, id="timestamp-not-a-date"),
     pytest.param(_BASE | {"timestamp": "2026-12-11T09:30:00"}, False, id="timestamp-without-offset"),
+    pytest.param(_BASE | {"timestamp": "2026-12-11T09:30:00Z\n"}, False, id="timestamp-trailing-newline"),
     pytest.param(_BASE | {"correlation_id": ""}, False, id="empty-correlation-id"),
     # A complete, valid audit payload: only the category is wrong.
     pytest.param(_BASE | {"category": "agent", "type": "dispatch", "payload": {
@@ -513,6 +514,8 @@ KERNEL_AUDIT_EVENTS = [
                   "timestamp": "2026-12-11"}, id="timestamp-date-only"),
     pytest.param({"event_type": "tool.call", "trace_id": "t-empty", "parent_id": "s:n",
                   "timestamp": ""}, id="timestamp-empty"),
+    pytest.param({"event_type": "tool.call", "trace_id": "t-newline", "parent_id": "s:n",
+                  "timestamp": "2026-12-11T08:00:00Z\n"}, id="timestamp-trailing-newline"),
 ]
 
 
