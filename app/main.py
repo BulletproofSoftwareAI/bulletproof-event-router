@@ -169,7 +169,8 @@ def _unencodable(value: Any) -> str | None:
     The walk is iterative, so a deeply nested payload cannot exhaust the stack. Scalars
     are checked where they are found; only containers are queued, each with a link to
     its parent, and the path is rendered once, when a problem is found. Memory therefore
-    stays below the size of the parsed input however deep or wide it is. The returned
+    grows with the number of containers in the input, not with its depth or key lengths,
+    and a payload of scalars queues nothing. The returned
     text names where the problem is and never repeats the offending value.
     """
     def found(problem: str, node: tuple[Any, Any] | None) -> str:
@@ -957,8 +958,18 @@ app = FastAPI(title="Event Router", version=__version__, lifespan=lifespan)
 async def _request_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
     """FastAPI's own 422 response, made renderable when the echoed input holds a lone
     surrogate or a non-finite number (rendering it would otherwise raise and turn the
-    422 into a 500). For every other input the body is byte-identical to FastAPI's."""
-    return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))})
+    422 into a 500). For every other input the body is byte-identical to FastAPI's.
+
+    Input nested too deeply to echo (encoding it exceeds the recursion limit; the JSON
+    parser accepts far deeper documents) is left out of the errors instead, so the
+    caller still gets the 422 and its messages.
+    """
+    errors = exc.errors()
+    try:
+        return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(errors))})
+    except RecursionError:
+        slim = [{key: value for key, value in error.items() if key != "input"} for error in errors]
+        return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(slim))})
 
 # Strong references to in-flight background routing tasks. Without this the
 # event loop may garbage-collect a task that nothing else holds, which drops
@@ -983,7 +994,10 @@ _PUBLIC_PATHS = {"/health", "/metrics"}
 
 def _token_ok(presented: str, expected: str | None = None) -> bool:
     expected = EVENT_ROUTER_TOKEN if expected is None else expected
-    return bool(presented) and bool(expected) and _hmac.compare_digest(presented, expected)
+    # Compared as UTF-8 bytes: compare_digest raises TypeError on a str with non-ASCII
+    # characters, which a client can send in a header (an unauthenticated 500).
+    return bool(presented) and bool(expected) and _hmac.compare_digest(
+        presented.encode("utf-8", "surrogateescape"), expected.encode("utf-8", "surrogateescape"))
 
 
 @app.middleware("http")
@@ -1246,7 +1260,8 @@ async def upsert_workflow_health(name: str, request: Request) -> dict[str, Any]:
 
 
 @app.get("/dlq")
-async def list_dlq(status: str | None = None, limit: int = Query(default=100, le=1000)) -> dict[str, Any]:
+async def list_dlq(status: str | None = None,
+                   limit: int = Query(default=100, ge=SQLITE_INT_MIN, le=1000)) -> dict[str, Any]:
     return {"entries": dlq_list(status=status, limit=limit), "pending": _dlq_pending_count()}
 
 

@@ -287,6 +287,39 @@ def test_problem_deep_in_a_wide_payload_is_found_with_its_path(router):
         'contains a number that is not finite (NaN or Infinity) at ["lvl"]["lvl"]["lvl"][1000]["x"]'
 
 
+@pytest.mark.parametrize("leaf", ['"' + HIGH + '"', "NaN"])
+@pytest.mark.parametrize("depth", [500, 2000, 9000])
+def test_deeply_nested_bad_payload_is_still_a_422(router, leaf, depth):
+    """Echoing input nested past the recursion limit used to fail rendering the 422."""
+    _, client, db = router
+    body = '{' + BASE + ',"payload":{"p":' + "[" * depth + leaf + "]" * depth + "}}"
+    resp = client.post("/events/sync", content=body, headers=AUTH)
+    assert resp.status_code == 422, resp.text[:200]
+    assert resp.json()["detail"][0]["loc"] == ["body", "payload"]
+    assert _rows(db) == 0
+
+
+def test_deeply_nested_payload_with_an_ordinary_error_is_a_422(router):
+    _, client, _ = router
+    body = '{"category":"session","type":"start","payload":{"p":' + "[" * 2000 + "1" + "]" * 2000 + "}}"
+    resp = client.post("/events/sync", content=body, headers=AUTH)
+    assert resp.status_code == 422
+    assert [e["loc"] for e in resp.json()["detail"]] == [["body", "source"]]
+
+
+def test_dlq_limit_below_int64_is_a_422(router):
+    _, client, _ = router
+    assert client.get("/dlq", params={"limit": -(10**20)}, headers=AUTH).status_code == 422
+    assert client.get("/dlq", params={"limit": -1}, headers=AUTH).status_code == 200  # unchanged
+
+
+def test_non_ascii_bearer_is_a_401_not_a_500(router):
+    _, client, _ = router
+    resp = client.get("/events", headers=[(b"Authorization", b"Bearer \xe9")])
+    assert resp.status_code == 401
+    assert client.get("/events", headers=AUTH).status_code == 200
+
+
 @pytest.mark.parametrize("after_id", [2**63, 10**30])
 def test_after_id_beyond_int64_is_a_422(router, after_id):
     _, client, _ = router
