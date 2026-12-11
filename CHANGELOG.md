@@ -3,7 +3,7 @@
 All notable changes to bulletproof-event-router. The version source is
 `app/__init__.py` (`__version__`), reported by `GET /health`. Versions follow semver.
 
-## Unreleased
+## 1.2.0 — 2026-12-11 events/v1 contract; unencodable input is a 422
 
 ### Fixed
 - **Unencodable input is a 422, not a 500.** A lone UTF-16 surrogate (JSON `"\ud800"`) in any
