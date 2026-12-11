@@ -168,8 +168,9 @@ def _unencodable(value: Any) -> str | None:
     not finite (NaN, Infinity, or a literal such as 1e400 that overflows to infinity).
     The walk is iterative, so a deeply nested payload cannot exhaust the stack. It keeps
     one iterator per open container, so its memory grows with the nesting depth only,
-    and it renders the path (from parent links) once, when a problem is found. The
-    returned text names where the problem is and never repeats the offending value.
+    and it renders the path (from parent links) once, when a problem is found. It
+    reports the first problem in document order. The returned text names where the
+    problem is and never repeats the offending value.
     """
     def found(problem: str, node: tuple[Any, Any] | None) -> str:
         path = _path_text(node)
