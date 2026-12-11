@@ -24,6 +24,12 @@ What the router accepts and returns on its event routes:
 To validate one of the named documents, reference it by the schema's `$id`, for
 example `{"$ref": "urn:bulletproof:contract:events:v1#/$defs/pull_response"}`.
 
+Error responses are outside events/v1: a body that fails request validation gets
+FastAPI's 422 `{"detail": [...]}`, and the token gate answers 401 or 503 with
+`{"detail": "..."}`. Only the 422 from `POST /events/sync` whose body is
+`{"status": "rejected", ...}` (the taxonomy refused the category) is an
+`emit_response`.
+
 ### The envelope
 
 | Field | Required | Type | Notes |
@@ -86,7 +92,7 @@ which the example taxonomy already defines.
 | `category` | `"governance"` |
 | `type` | `"audit_event"` |
 | `source` | `parent_id` (`<stream_id>:<node_id>`, the emitting node) |
-| `timestamp` | `timestamp` |
+| `timestamp` | `timestamp` when it is an RFC 3339 date-time with offset; otherwise omitted (see below) |
 | `correlation_id` | `trace_id`; omitted when `trace_id` is empty, because the router replaces an empty value |
 | `payload.audit_schema` | `"audit-event.v1"` |
 | `payload.audit_type` | `event_type` (the taxonomy's required field for `governance.audit_event`) |
@@ -96,6 +102,14 @@ which the example taxonomy already defines.
 
 `audit_event = payload["audit_event"]`. From a routing-log row:
 `json.loads(row["payload_json"])["audit_event"]`.
+
+The kernel schema declares `timestamp` as `format: date-time` but does not assert
+the format, and its n8n emitter passes a caller's timestamp through, so any string
+is a valid kernel timestamp. events/v1 requires an RFC 3339 instant in the envelope,
+so a kernel timestamp that is not one (no offset, a date alone, an empty string) is
+not lifted: the router stamps its receive time, and the original value stays in
+`payload.audit_event`. Every kernel-valid audit event therefore maps to a valid
+events/v1 envelope.
 
 The whole audit event travels in the payload because the routing log does not keep
 `source` or the envelope `timestamp`. Carrying it whole makes the mapping lossless
@@ -109,8 +123,13 @@ Any envelope whose `payload.audit_schema` is `"audit-event.v1"` must be
 `governance.audit_event` and carry `audit_type` and an `audit_event` that is a valid
 kernel audit-event v1. JSON Schema cannot compare two fields, so the equalities
 `audit_type == audit_event.event_type`, `source == audit_event.parent_id`,
-`timestamp == audit_event.timestamp` and `correlation_id == audit_event.trace_id`
-are the producer's responsibility; the tests check them for the reference mapping.
+`timestamp == audit_event.timestamp` (when lifted) and
+`correlation_id == audit_event.trace_id` (when not empty) are the producer's
+responsibility; the tests check them for the reference mapping.
+
+`payload.audit_schema` is the discriminator. A `governance.audit_event` without it
+is an ordinary governance audit event (the taxonomy requires only `audit_type`) and
+gets no kernel checks.
 
 ## Formats
 

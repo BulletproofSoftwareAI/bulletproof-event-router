@@ -330,8 +330,12 @@ INVALID_REQUESTS = [
     pytest.param(_BASE | {"timestamp": "yesterday"}, False, id="timestamp-not-a-date"),
     pytest.param(_BASE | {"timestamp": "2026-12-11T09:30:00"}, False, id="timestamp-without-offset"),
     pytest.param(_BASE | {"correlation_id": ""}, False, id="empty-correlation-id"),
-    pytest.param(_BASE | {"payload": {"audit_schema": "audit-event.v1"}}, False,
-                 id="audit-schema-declared-on-wrong-category"),
+    # A complete, valid audit payload: only the category is wrong.
+    pytest.param(_BASE | {"category": "agent", "type": "dispatch", "payload": {
+        "audit_schema": "audit-event.v1", "audit_type": "agent.dispatch",
+        "audit_event": {"event_type": "agent.dispatch", "trace_id": "t", "parent_id": "s:n",
+                        "timestamp": "2026-12-11T08:00:00Z"}}}, False,
+                 id="audit-payload-on-wrong-category"),
 ]
 
 
@@ -432,19 +436,30 @@ def test_delivered_event_with_extra_or_missing_fields_is_refused(router):
 
 # --- Kernel audit-event v1 folded into events/v1 ---
 
+RFC3339 = SCHEMA["$defs"]["envelope"]["properties"]["timestamp"]["anyOf"][0]
+
+
+def _is_rfc3339(value: str) -> bool:
+    return not list(Draft202012Validator(RFC3339).iter_errors(value))
+
+
 def audit_event_to_events_v1(audit: dict[str, Any]) -> dict[str, Any]:
     """The mapping documented in contracts/README.md."""
     envelope = {
         "category": "governance",
         "type": "audit_event",
         "source": audit["parent_id"],
-        "timestamp": audit["timestamp"],
         "payload": {
             "audit_schema": "audit-event.v1",
             "audit_type": audit["event_type"],
             "audit_event": copy.deepcopy(audit),
         },
     }
+    # The kernel declares timestamp format "date-time" without asserting it, so any string
+    # is a valid kernel timestamp. Only an RFC 3339 instant is lifted; any other value
+    # travels only inside payload.audit_event (the router stamps its receive time).
+    if _is_rfc3339(audit["timestamp"]):
+        envelope["timestamp"] = audit["timestamp"]
     if audit["trace_id"]:
         envelope["correlation_id"] = audit["trace_id"]
     return envelope
@@ -490,6 +505,14 @@ KERNEL_AUDIT_EVENTS = [
         "prompt": "literal ünïcode prompt",
         "response_ref": None,
     }, id="empty-trace-id-and-unicode"),
+    # Kernel-valid timestamps that are not RFC 3339 instants (the kernel does not assert
+    # format "date-time", and its emitter passes a caller's timestamp through).
+    pytest.param({"event_type": "tool.call", "trace_id": "t-naive", "parent_id": "s:n",
+                  "timestamp": "2026-12-11T08:00:00"}, id="timestamp-without-offset"),
+    pytest.param({"event_type": "tool.call", "trace_id": "t-date", "parent_id": "s:n",
+                  "timestamp": "2026-12-11"}, id="timestamp-date-only"),
+    pytest.param({"event_type": "tool.call", "trace_id": "t-empty", "parent_id": "s:n",
+                  "timestamp": ""}, id="timestamp-empty"),
 ]
 
 
@@ -504,7 +527,10 @@ def test_kernel_audit_event_maps_into_events_v1_losslessly(router, audit):
     assert_valid(None, envelope)
     assert envelope["payload"]["audit_type"] == audit["event_type"]
     assert envelope["source"] == audit["parent_id"]
-    assert envelope["timestamp"] == audit["timestamp"]
+    if _is_rfc3339(audit["timestamp"]):
+        assert envelope["timestamp"] == audit["timestamp"]
+    else:
+        assert "timestamp" not in envelope
     assert envelope.get("correlation_id") == (audit["trace_id"] or None)
     assert audit_event_from_payload(envelope["payload"]) == original
 
