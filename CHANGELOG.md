@@ -5,6 +5,23 @@ All notable changes to bulletproof-event-router. The version source is
 
 ## Unreleased
 
+### Fixed
+- **Unencodable input is a 422, not a 500.** A lone UTF-16 surrogate (JSON `"\ud800"`) in any
+  event field, or in a `payload` value or key at any depth, used to crash the routing-log insert
+  or the webhook body with HTTP 500 (and, on `POST /events`, could drop the event in the
+  background). The same held for non-finite numbers (`NaN`, `Infinity`, `1e400`). `POST /events`
+  and `POST /events/sync` now refuse both with a 422 that names the field and the path inside
+  `payload`, without echoing the value; `POST /workflows/{name}/health` refuses them with its
+  usual 400.
+- A 422 that echoes such input (for example a missing `category` next to a bad `payload`) now
+  renders; it used to fail as a 500. Every other 422 body is unchanged.
+- **Stored rows cannot poison readers.** Database text is read leniently: a row holding invalid
+  UTF-8 bytes is returned with U+FFFD instead of failing every `GET /events?after_id=` at that
+  row. Valid text reads exactly as before.
+- **Dead-letter entries cannot poison the retry loop.** A webhook delivery whose stored event
+  cannot be encoded as JSON is now a recorded failure (it counts toward the retry budget) instead
+  of an exception that left the entry pending and aborted the rest of each retry pass.
+
 ### Added
 - **events/v1 contract.** `contracts/events-v1.schema.json` (JSON Schema 2020-12) describes the
   event envelope accepted by `POST /events` and `POST /events/sync`, their responses, the body

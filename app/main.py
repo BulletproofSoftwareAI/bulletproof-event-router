@@ -27,6 +27,7 @@ import hashlib
 import hmac as _hmac
 import json
 import logging
+import math
 import os
 import sqlite3
 import time
@@ -39,6 +40,8 @@ from typing import Any
 import httpx
 import yaml
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -121,6 +124,65 @@ _state: dict[str, Any] = {
 
 # --- Models ---
 
+def _has_lone_surrogate(text: str) -> bool:
+    """True when ``text`` holds a lone UTF-16 surrogate (U+D800-U+DFFF).
+
+    JSON lets a request spell one as an escape such as "\\ud800", and Python decodes it
+    into a str that has no UTF-8 encoding: SQLite, a webhook body and a JSON response all
+    raise on it.
+    """
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return False
+
+
+def _unencodable(value: Any) -> str | None:
+    """Why ``value`` cannot be stored or re-sent as UTF-8 JSON, or None when it can.
+
+    Refused: a string or object key holding a lone UTF-16 surrogate, and a number that is
+    not finite (NaN, Infinity, or a literal such as 1e400 that overflows to infinity).
+    The walk is iterative, so a deeply nested payload cannot exhaust the stack. The
+    returned text names where the problem is and never repeats the offending value.
+    """
+    stack: list[tuple[Any, str]] = [(value, "")]
+    while stack:
+        item, path = stack.pop()
+        where = f" at {path}" if path else ""
+        if isinstance(item, str):
+            if _has_lone_surrogate(item):
+                return f"contains a lone UTF-16 surrogate (U+D800-U+DFFF){where}, which is not valid Unicode text"
+        elif isinstance(item, float):
+            if not math.isfinite(item):
+                return f"contains a number that is not finite (NaN or Infinity){where}"
+        elif isinstance(item, dict):
+            for key, child in item.items():
+                if isinstance(key, str) and _has_lone_surrogate(key):
+                    return f"contains an object key with a lone UTF-16 surrogate (U+D800-U+DFFF){where}"
+                label = json.dumps(key)[:80]  # ASCII-escaped, so it is safe to echo
+                stack.append((child, f"{path}[{label}]"))
+        elif isinstance(item, list):
+            for index, child in enumerate(item):
+                stack.append((child, f"{path}[{index}]"))
+    return None
+
+
+def _json_safe(value: Any) -> Any:
+    """``value`` with every string holding a lone surrogate backslash-escaped and every
+    non-finite float turned into its name, so a response that echoes request input can
+    always be rendered. Anything else is returned unchanged."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "backslashreplace").decode("utf-8") if _has_lone_surrogate(value) else value
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {_json_safe(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    return value
+
+
 class IncomingEvent(BaseModel):
     """REQ-ED-006: every event must include category, type, payload, source, timestamp, correlation_id."""
 
@@ -136,6 +198,16 @@ class IncomingEvent(BaseModel):
     def _valid_category(cls, v: str) -> str:
         if not v or "." in v:
             raise ValueError("category must be a non-empty taxonomy key without dots")
+        return v
+
+    @field_validator("category", "type", "source", "timestamp", "correlation_id", "payload")
+    @classmethod
+    def _encodable(cls, v: Any) -> Any:
+        # Refused here, at the edge, with a 422: past this point the value crashes the
+        # routing-log insert or the webhook body and the caller gets a 500.
+        problem = _unencodable(v)
+        if problem:
+            raise ValueError(problem)
         return v
 
 
@@ -202,10 +274,19 @@ CREATE INDEX IF NOT EXISTS idx_delayed_due ON delayed_dispatch(status, due_at);
 """
 
 
+def _decode_text(raw: bytes) -> str:
+    return raw.decode("utf-8", "replace")
+
+
 def db_connect() -> sqlite3.Connection:
     DLQ_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(DLQ_PATH), timeout=SQLITE_BUSY_TIMEOUT_MS / 1000)
     conn.row_factory = sqlite3.Row
+    # Read text leniently. This process only ever writes valid UTF-8, but a row holding
+    # invalid bytes (left by another writer or by damage) would otherwise raise on every
+    # read and stall every GET /events?after_id= consumer at that row for good. Valid
+    # UTF-8 decodes exactly as before; invalid bytes become U+FFFD.
+    conn.text_factory = _decode_text
     conn.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_MS}")
     conn.execute(f"PRAGMA journal_mode={SQLITE_JOURNAL_MODE}")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -334,6 +415,12 @@ async def _dispatch_webhook(consumer: dict[str, Any], event: dict[str, Any]) -> 
             return False, f"HTTP {resp.status_code}: {resp.text[:200]}"
     except httpx.RequestError as exc:
         return False, f"network: {exc}"
+    except (UnicodeEncodeError, ValueError) as exc:
+        # The body cannot be encoded as JSON: a lone surrogate or a non-finite number in an
+        # event stored before the router refused them (e.g. a DLQ entry). A recorded
+        # failure lets the DLQ count it toward its retry budget instead of raising out of
+        # the retry loop on every pass.
+        return False, f"event cannot be encoded as JSON ({type(exc).__name__})"
 
 
 async def _dispatch_state_update(consumer: dict[str, Any], event: dict[str, Any]) -> tuple[bool, str]:
@@ -828,6 +915,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Event Router", version=__version__, lifespan=lifespan)
 
+
+@app.exception_handler(RequestValidationError)
+async def _request_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's own 422 response, made renderable when the echoed input holds a lone
+    surrogate or a non-finite number (rendering it would otherwise raise and turn the
+    422 into a 500). For every other input the body is byte-identical to FastAPI's."""
+    return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))})
+
 # Strong references to in-flight background routing tasks. Without this the
 # event loop may garbage-collect a task that nothing else holds, which drops
 # the event just as surely as cancelling it did.
@@ -1025,6 +1120,14 @@ class WorkflowHealthUpdate(BaseModel):
     failure_count_24h: int = 0
     avg_latency_ms: float = 0.0
     sla_breaches_24h: int = 0
+
+    @field_validator("last_run_timestamp", "avg_latency_ms")
+    @classmethod
+    def _encodable(cls, v: Any) -> Any:
+        problem = _unencodable(v)
+        if problem:
+            raise ValueError(problem)
+        return v
 
     @field_validator("last_status")
     @classmethod
