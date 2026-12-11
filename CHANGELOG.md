@@ -3,6 +3,28 @@
 All notable changes to bulletproof-event-router. The version source is
 `app/__init__.py` (`__version__`), reported by `GET /health`. Versions follow semver.
 
+## Unreleased
+
+### Added
+- **events/v1 contract.** `contracts/events-v1.schema.json` (JSON Schema 2020-12) describes the
+  event envelope accepted by `POST /events` and `POST /events/sync`, their responses, the body
+  delivered to webhook consumers, and the routing-log read API (`GET /events?after_id=`,
+  `GET /events`, `GET /events/{event_id}`). It embeds conductor-kernel's `audit-event v1` schema
+  unchanged and defines how an audit event travels as `governance.audit_event` with nothing lost.
+  `contracts/README.md` documents the fields, the kernel mapping and how the contract evolves.
+- `GET /contracts/events/v1` serves the schema file byte for byte (`application/schema+json`, its
+  sha256 in `ETag` and `X-Contract-SHA256`), behind the router token.
+- `tests/test_events_v1_contract.py` validates real requests and responses against the schema,
+  with negative cases, and pins the schema's sha256. Test-only dependency: `jsonschema` (pinned in
+  `requirements-dev.txt`).
+
+### Unchanged
+- Every existing route answers exactly as before. The router still accepts the lenient inputs the
+  contract refuses (listed in `contracts/README.md`).
+
+### Build
+- The image also copies `contracts/` (for `GET /contracts/events/v1`).
+
 ## 1.1.4 — 2026-11-28 standalone install: routes without n8n, compose quick start
 
 ### Changed

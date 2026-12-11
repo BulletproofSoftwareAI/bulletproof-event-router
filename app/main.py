@@ -39,7 +39,7 @@ from typing import Any
 import httpx
 import yaml
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, field_validator
@@ -964,6 +964,29 @@ async def query_events(
         params.append(limit)
         rows = conn.execute(sql, params).fetchall()
         return {"events": [dict(r) for r in rows], "count": len(rows)}
+
+
+# --- Published contracts ---
+#
+# The JSON Schema for the events/v1 contract (contracts/README.md), served byte for byte
+# as shipped so a consumer can compare its sha256 with the copy it vendored. Behind the
+# router token like every other non-health route.
+CONTRACTS_DIR = Path(__file__).resolve().parent.parent / "contracts"
+EVENTS_V1_SCHEMA_FILE = "events-v1.schema.json"
+
+
+@app.get("/contracts/events/v1")
+async def contract_events_v1() -> Response:
+    try:
+        body = (CONTRACTS_DIR / EVENTS_V1_SCHEMA_FILE).read_bytes()
+    except OSError:
+        raise HTTPException(503, "events/v1 contract file is not installed") from None
+    digest = hashlib.sha256(body).hexdigest()
+    return Response(
+        content=body,
+        media_type="application/schema+json",
+        headers={"ETag": f'"{digest}"', "X-Contract-SHA256": digest},
+    )
 
 
 @app.get("/events/{event_id}")
