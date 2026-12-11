@@ -24,6 +24,8 @@ All notable changes to bulletproof-event-router. The version source is
 - A 422 for input nested too deeply to echo (past Python's recursion limit; the JSON parser
   accepts far deeper documents) answered 500; it is now the 422 without the echoed `input`.
 - A bearer token with non-ASCII characters answered 500 before authentication; it is now 401.
+- A `POST /workflows/{name}/health` body nested past Python's recursion limit answered 500; it is
+  now its usual 400 (`invalid payload: nested too deeply`).
 - **Dead-letter entries cannot poison the retry loop.** A webhook delivery whose stored event
   cannot be encoded as JSON is now a recorded failure (it counts toward the retry budget) instead
   of an exception that left the entry pending and aborted the rest of each retry pass.

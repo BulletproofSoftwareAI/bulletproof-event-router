@@ -336,3 +336,27 @@ def test_workflow_health_counts_beyond_int64_are_refused(router, field, value):
     resp = client.post("/workflows/nightly/health", content=body, headers=_signed(body))
     assert resp.status_code == 400, resp.text
     assert _rows(db, "workflow_health") == 0
+
+
+def test_validator_memory_does_not_grow_with_sibling_containers(router):
+    """The walk keeps one iterator per open container, not one entry per sibling."""
+    import tracemalloc
+
+    main, _, _ = router
+    payload = {"p": [[]] * 1_000_000 + [{"x": "ok"}] * 1_000_000}
+    tracemalloc.start()
+    try:
+        assert main._unencodable(payload) is None
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 1_000_000, f"validator peak {peak} bytes"
+
+
+def test_workflow_health_body_nested_too_deeply_is_a_400(router):
+    _, client, db = router
+    body = '{"last_status":"success","x":' + "[" * 100_000 + "]" * 100_000 + "}"
+    resp = client.post("/workflows/nightly/health", content=body, headers=_signed(body))
+    assert resp.status_code == 400, resp.text[:200]
+    assert resp.json()["detail"] == "invalid payload: nested too deeply"
+    assert _rows(db, "workflow_health") == 0

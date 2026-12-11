@@ -166,41 +166,35 @@ def _unencodable(value: Any) -> str | None:
 
     Refused: a string or object key holding a lone UTF-16 surrogate, and a number that is
     not finite (NaN, Infinity, or a literal such as 1e400 that overflows to infinity).
-    The walk is iterative, so a deeply nested payload cannot exhaust the stack. Scalars
-    are checked where they are found; only containers are queued, each with a link to
-    its parent, and the path is rendered once, when a problem is found. Memory therefore
-    grows with the number of containers in the input, not with its depth or key lengths,
-    and a payload of scalars queues nothing. The returned
-    text names where the problem is and never repeats the offending value.
+    The walk is iterative, so a deeply nested payload cannot exhaust the stack. It keeps
+    one iterator per open container, so its memory grows with the nesting depth only,
+    and it renders the path (from parent links) once, when a problem is found. The
+    returned text names where the problem is and never repeats the offending value.
     """
     def found(problem: str, node: tuple[Any, Any] | None) -> str:
         path = _path_text(node)
         return f"{problem} at {path}" if path else problem
 
+    def entries(container: dict[Any, Any] | list[Any]) -> Any:
+        return iter(container.items()) if isinstance(container, dict) else enumerate(container)
+
     if not isinstance(value, (dict, list)):
         problem = _scalar_problem(value)
         return found(problem, None) if problem else None
-    stack: list[tuple[dict[Any, Any] | list[Any], tuple[Any, Any] | None]] = [(value, None)]
+    stack: list[tuple[Any, tuple[Any, Any] | None]] = [(entries(value), None)]
     while stack:
-        container, node = stack.pop()
-        if isinstance(container, dict):
-            for key, child in container.items():
-                if isinstance(key, str) and _has_lone_surrogate(key):
-                    return found("contains an object key with a lone UTF-16 surrogate (U+D800-U+DFFF)", node)
-                if isinstance(child, (dict, list)):
-                    stack.append((child, (node, key)))
-                else:
-                    problem = _scalar_problem(child)
-                    if problem:
-                        return found(problem, (node, key))
+        items, node = stack[-1]
+        for key, child in items:
+            if isinstance(key, str) and _has_lone_surrogate(key):
+                return found("contains an object key with a lone UTF-16 surrogate (U+D800-U+DFFF)", node)
+            if isinstance(child, (dict, list)):
+                stack.append((entries(child), (node, key)))
+                break  # descend; this container's iterator resumes when the child is done
+            problem = _scalar_problem(child)
+            if problem:
+                return found(problem, (node, key))
         else:
-            for index, child in enumerate(container):
-                if isinstance(child, (dict, list)):
-                    stack.append((child, (node, index)))
-                else:
-                    problem = _scalar_problem(child)
-                    if problem:
-                        return found(problem, (node, index))
+            stack.pop()
     return None
 
 
@@ -1222,6 +1216,8 @@ async def upsert_workflow_health(name: str, request: Request) -> dict[str, Any]:
     try:
         body = json.loads(raw.decode())
         update = WorkflowHealthUpdate(**body)
+    except RecursionError:
+        raise HTTPException(400, "invalid payload: nested too deeply") from None
     except (json.JSONDecodeError, ValueError, TypeError) as exc:
         raise HTTPException(400, f"invalid payload: {exc}")
 
