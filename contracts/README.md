@@ -43,6 +43,13 @@ FastAPI's 422 `{"detail": [...]}`, and the token gate answers 401 or 503 with
 
 No other top-level field is allowed: the router would drop it without routing it.
 
+Every string (values and object keys, at any depth in `payload`) must be valid Unicode
+text, and every number must be finite. JSON can spell a lone UTF-16 surrogate as an
+escape (`"\ud800"`) and a non-finite number as `NaN`, `Infinity` or an overflowing
+literal such as `1e400`; none of these has a UTF-8 JSON form, so the router refuses them
+with a 422 that names the field (and the path inside `payload`). JSON Schema cannot
+express either rule, so the schema does not carry them; the router enforces them.
+
 ### What the routing log keeps
 
 A routing-log row records the routing decision, not the whole envelope. It stores
@@ -114,9 +121,9 @@ events/v1 envelope.
 The whole audit event travels in the payload because the routing log does not keep
 `source` or the envelope `timestamp`. Carrying it whole makes the mapping lossless
 for push consumers (webhook body) and pull consumers (routing log) alike, including
-an empty `trace_id`. One exception predates this contract: a string holding a lone
-UTF-16 surrogate (for example `"\ud800"`, which JSON parsers may accept) cannot be
-stored in the routing log, and the router answers 500. The lifted envelope fields let routing rules and the
+an empty `trace_id`. A kernel audit event holding a lone UTF-16 surrogate or a
+non-finite number has no UTF-8 JSON form; the router refuses it with a 422 (see
+"The envelope"). The lifted envelope fields let routing rules and the
 correlation index work without opening the payload.
 
 ### What the schema enforces

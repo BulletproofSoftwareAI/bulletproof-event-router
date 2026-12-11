@@ -27,6 +27,7 @@ import hashlib
 import hmac as _hmac
 import json
 import logging
+import math
 import os
 import sqlite3
 import time
@@ -39,6 +40,8 @@ from typing import Any
 import httpx
 import yaml
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -121,6 +124,96 @@ _state: dict[str, Any] = {
 
 # --- Models ---
 
+# SQLite stores INTEGER as a signed 64-bit value; binding a larger Python int raises.
+SQLITE_INT_MIN = -(2**63)
+SQLITE_INT_MAX = 2**63 - 1
+
+
+def _has_lone_surrogate(text: str) -> bool:
+    """True when ``text`` holds a lone UTF-16 surrogate (U+D800-U+DFFF).
+
+    JSON lets a request spell one as an escape such as "\\ud800", and Python decodes it
+    into a str that has no UTF-8 encoding: SQLite, a webhook body and a JSON response all
+    raise on it.
+    """
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return False
+
+
+def _path_text(node: tuple[Any, Any] | None) -> str:
+    """Render a path node chain ``(parent, key or index)`` as ``["a"][1]["b"]``.
+    Keys are JSON-escaped (ASCII), so the text is always safe to echo."""
+    steps: list[str] = []
+    while node is not None:
+        node, step = node
+        steps.append(f"[{step}]" if isinstance(step, int) else f"[{json.dumps(step)[:80]}]")
+    return "".join(reversed(steps))
+
+
+def _scalar_problem(item: Any) -> str | None:
+    if isinstance(item, str) and _has_lone_surrogate(item):
+        return "contains a lone UTF-16 surrogate (U+D800-U+DFFF), which is not valid Unicode text"
+    if isinstance(item, float) and not math.isfinite(item):
+        return "contains a number that is not finite (NaN or Infinity)"
+    return None
+
+
+def _unencodable(value: Any) -> str | None:
+    """Why ``value`` cannot be stored or re-sent as UTF-8 JSON, or None when it can.
+
+    Refused: a string or object key holding a lone UTF-16 surrogate, and a number that is
+    not finite (NaN, Infinity, or a literal such as 1e400 that overflows to infinity).
+    The walk is iterative, so a deeply nested payload cannot exhaust the stack. It keeps
+    one iterator per open container, so its memory grows with the nesting depth only,
+    and it renders the path (from parent links) once, when a problem is found. It
+    reports the first problem in document order. The returned text names where the
+    problem is and never repeats the offending value.
+    """
+    def found(problem: str, node: tuple[Any, Any] | None) -> str:
+        path = _path_text(node)
+        return f"{problem} at {path}" if path else problem
+
+    def entries(container: dict[Any, Any] | list[Any]) -> Any:
+        return iter(container.items()) if isinstance(container, dict) else enumerate(container)
+
+    if not isinstance(value, (dict, list)):
+        problem = _scalar_problem(value)
+        return found(problem, None) if problem else None
+    stack: list[tuple[Any, tuple[Any, Any] | None]] = [(entries(value), None)]
+    while stack:
+        items, node = stack[-1]
+        for key, child in items:
+            if isinstance(key, str) and _has_lone_surrogate(key):
+                return found("contains an object key with a lone UTF-16 surrogate (U+D800-U+DFFF)", node)
+            if isinstance(child, (dict, list)):
+                stack.append((entries(child), (node, key)))
+                break  # descend; this container's iterator resumes when the child is done
+            problem = _scalar_problem(child)
+            if problem:
+                return found(problem, (node, key))
+        else:
+            stack.pop()
+    return None
+
+
+def _json_safe(value: Any) -> Any:
+    """``value`` with every string holding a lone surrogate backslash-escaped and every
+    non-finite float turned into its name, so a response that echoes request input can
+    always be rendered. Anything else is returned unchanged."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "backslashreplace").decode("utf-8") if _has_lone_surrogate(value) else value
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {_json_safe(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    return value
+
+
 class IncomingEvent(BaseModel):
     """REQ-ED-006: every event must include category, type, payload, source, timestamp, correlation_id."""
 
@@ -136,6 +229,16 @@ class IncomingEvent(BaseModel):
     def _valid_category(cls, v: str) -> str:
         if not v or "." in v:
             raise ValueError("category must be a non-empty taxonomy key without dots")
+        return v
+
+    @field_validator("category", "type", "source", "timestamp", "correlation_id", "payload")
+    @classmethod
+    def _encodable(cls, v: Any) -> Any:
+        # Refused here, at the edge, with a 422: past this point the value crashes the
+        # routing-log insert or the webhook body and the caller gets a 500.
+        problem = _unencodable(v)
+        if problem:
+            raise ValueError(problem)
         return v
 
 
@@ -202,10 +305,19 @@ CREATE INDEX IF NOT EXISTS idx_delayed_due ON delayed_dispatch(status, due_at);
 """
 
 
+def _decode_text(raw: bytes) -> str:
+    return raw.decode("utf-8", "replace")
+
+
 def db_connect() -> sqlite3.Connection:
     DLQ_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(DLQ_PATH), timeout=SQLITE_BUSY_TIMEOUT_MS / 1000)
     conn.row_factory = sqlite3.Row
+    # Read text leniently. This process only ever writes valid UTF-8, but a row holding
+    # invalid bytes (left by another writer or by damage) would otherwise raise on every
+    # read and stall every GET /events?after_id= consumer at that row for good. Valid
+    # UTF-8 decodes exactly as before; invalid bytes become U+FFFD.
+    conn.text_factory = _decode_text
     conn.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_MS}")
     conn.execute(f"PRAGMA journal_mode={SQLITE_JOURNAL_MODE}")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -326,6 +438,14 @@ async def _dispatch_webhook(consumer: dict[str, Any], event: dict[str, Any]) -> 
             url = f"{N8N_BASE_URL}/webhook/{target}"
         else:
             return False, "no webhook URL"
+    try:
+        json.dumps(event, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (UnicodeEncodeError, ValueError) as exc:
+        # The body cannot be encoded as JSON: a lone surrogate or a non-finite number in an
+        # event stored before the router refused them (e.g. a DLQ entry). A recorded
+        # failure lets the DLQ count it toward its retry budget instead of raising out of
+        # the retry loop on every pass.
+        return False, f"event cannot be encoded as JSON ({type(exc).__name__})"
     try:
         async with httpx.AsyncClient(timeout=WEBHOOK_TIMEOUT_SECONDS) as client:
             resp = await client.post(url, json=event)
@@ -828,6 +948,24 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Event Router", version=__version__, lifespan=lifespan)
 
+
+@app.exception_handler(RequestValidationError)
+async def _request_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's own 422 response, made renderable when the echoed input holds a lone
+    surrogate or a non-finite number (rendering it would otherwise raise and turn the
+    422 into a 500). For every other input the body is byte-identical to FastAPI's.
+
+    Input nested too deeply to echo (encoding it exceeds the recursion limit; the JSON
+    parser accepts far deeper documents) is left out of the errors instead, so the
+    caller still gets the 422 and its messages.
+    """
+    errors = exc.errors()
+    try:
+        return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(errors))})
+    except RecursionError:
+        slim = [{key: value for key, value in error.items() if key != "input"} for error in errors]
+        return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(slim))})
+
 # Strong references to in-flight background routing tasks. Without this the
 # event loop may garbage-collect a task that nothing else holds, which drops
 # the event just as surely as cancelling it did.
@@ -851,7 +989,10 @@ _PUBLIC_PATHS = {"/health", "/metrics"}
 
 def _token_ok(presented: str, expected: str | None = None) -> bool:
     expected = EVENT_ROUTER_TOKEN if expected is None else expected
-    return bool(presented) and bool(expected) and _hmac.compare_digest(presented, expected)
+    # Compared as UTF-8 bytes: compare_digest raises TypeError on a str with non-ASCII
+    # characters, which a client can send in a header (an unauthenticated 500).
+    return bool(presented) and bool(expected) and _hmac.compare_digest(
+        presented.encode("utf-8", "surrogateescape"), expected.encode("utf-8", "surrogateescape"))
 
 
 @app.middleware("http")
@@ -938,7 +1079,7 @@ async def emit_event_sync(event: IncomingEvent) -> JSONResponse:
 async def query_events(
     category: str | None = None,
     correlation_id: str | None = None,
-    after_id: int | None = Query(default=None, ge=0),
+    after_id: int | None = Query(default=None, ge=0, le=SQLITE_INT_MAX),
     limit: int = Query(default=100, ge=1, le=1000),
 ) -> dict[str, Any]:
     """Query the routing log.
@@ -1021,10 +1162,19 @@ class WorkflowHealthUpdate(BaseModel):
     """
     last_status: str
     last_run_timestamp: str | None = None
-    success_count_24h: int = 0
-    failure_count_24h: int = 0
+    # SQLite INTEGER is int64: a larger value raised OverflowError at the insert (HTTP 500).
+    success_count_24h: int = Field(default=0, ge=SQLITE_INT_MIN, le=SQLITE_INT_MAX)
+    failure_count_24h: int = Field(default=0, ge=SQLITE_INT_MIN, le=SQLITE_INT_MAX)
     avg_latency_ms: float = 0.0
-    sla_breaches_24h: int = 0
+    sla_breaches_24h: int = Field(default=0, ge=SQLITE_INT_MIN, le=SQLITE_INT_MAX)
+
+    @field_validator("last_run_timestamp", "avg_latency_ms")
+    @classmethod
+    def _encodable(cls, v: Any) -> Any:
+        problem = _unencodable(v)
+        if problem:
+            raise ValueError(problem)
+        return v
 
     @field_validator("last_status")
     @classmethod
@@ -1067,6 +1217,8 @@ async def upsert_workflow_health(name: str, request: Request) -> dict[str, Any]:
     try:
         body = json.loads(raw.decode())
         update = WorkflowHealthUpdate(**body)
+    except RecursionError:
+        raise HTTPException(400, "invalid payload: nested too deeply") from None
     except (json.JSONDecodeError, ValueError, TypeError) as exc:
         raise HTTPException(400, f"invalid payload: {exc}")
 
@@ -1105,7 +1257,8 @@ async def upsert_workflow_health(name: str, request: Request) -> dict[str, Any]:
 
 
 @app.get("/dlq")
-async def list_dlq(status: str | None = None, limit: int = Query(default=100, le=1000)) -> dict[str, Any]:
+async def list_dlq(status: str | None = None,
+                   limit: int = Query(default=100, ge=SQLITE_INT_MIN, le=1000)) -> dict[str, Any]:
     return {"entries": dlq_list(status=status, limit=limit), "pending": _dlq_pending_count()}
 
 
