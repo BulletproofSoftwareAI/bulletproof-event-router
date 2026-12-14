@@ -48,6 +48,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, field_validator
 
 from . import __version__
+from . import health_v1
 from . import retention
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -1025,24 +1026,50 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 # --- API endpoints ---
 
 @app.get("/health")
-async def health() -> dict[str, Any]:
-    return {
-        "status": "ok",
-        "version": __version__,
+async def health() -> JSONResponse:
+    """health/v1 (app/health_v1.py). The router's own store is required; taxonomy, routes and
+    consumer deliveries are optional. The fields before health/v1 stay for older readers."""
+    checks = []
+    dlq_pending: int | None = None
+    try:
+        dlq_pending = _dlq_pending_count_strict()
+        checks.append(health_v1.check("store", "ok", "routing log and dead-letter queue readable"))
+    except sqlite3.Error as exc:
+        checks.append(health_v1.check("store", "down", type(exc).__name__))
+    categories = len((_state.get("taxonomy") or {}).get("categories") or {})
+    checks.append(health_v1.check("taxonomy", "ok", f"{categories} categories") if categories else
+                  health_v1.check("taxonomy", "off", "not configured; events are accepted unvalidated"))
+    routes = _state.get("routes") or {}
+    rules = len(routes.get("routes") or routes.get("rules") or [])
+    checks.append(health_v1.check("routes", "ok", f"{rules} rules") if rules else
+                  health_v1.check("routes", "off", "not configured"))
+    if dlq_pending is None:
+        checks.append(health_v1.check("deliveries", "off", "store unreadable"))
+    elif dlq_pending:
+        checks.append(health_v1.check("deliveries", "degraded", f"{dlq_pending} deliveries pending retry"))
+    else:
+        checks.append(health_v1.check("deliveries", "ok", "0 deliveries pending retry"))
+    body, code = health_v1.document("event-router", __version__, checks, extra={
         "uptime_seconds": round(time.time() - _state["metrics"]["started_at"], 1),
         "taxonomy_loaded": bool(_state["taxonomy"]),
         "routes_loaded": bool(_state["routes"]),
         "registry_loaded": bool(_state["registry"]),
         "events_received_total": _state["metrics"]["events_received_total"],
-        "dlq_pending": _dlq_pending_count(),
-    }
+        "dlq_pending": dlq_pending or 0,
+    })
+    return JSONResponse(body, status_code=code, headers=health_v1.HEADERS)
+
+
+def _dlq_pending_count_strict() -> int:
+    """Raises sqlite3.Error when the store cannot be read (health reports it as down)."""
+    with closing(db_connect()) as conn:
+        row = conn.execute("SELECT COUNT(*) AS n FROM dlq WHERE status IN ('pending','retrying')").fetchone()
+        return int(row["n"]) if row else 0
 
 
 def _dlq_pending_count() -> int:
     try:
-        with closing(db_connect()) as conn:
-            row = conn.execute("SELECT COUNT(*) AS n FROM dlq WHERE status IN ('pending','retrying')").fetchone()
-            return int(row["n"]) if row else 0
+        return _dlq_pending_count_strict()
     except sqlite3.OperationalError:
         return 0
 
