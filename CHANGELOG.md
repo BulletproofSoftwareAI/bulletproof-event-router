@@ -3,6 +3,19 @@
 All notable changes to bulletproof-event-router. The version source is
 `app/__init__.py` (`__version__`), reported by `GET /health`. Versions follow semver.
 
+## Unreleased
+
+### Added
+- **`GET /health` speaks health/v1** (bulletproof-marketplace `contracts/health-v1.md`): it now
+  adds `contract`, `name`, `status` (`ok`/`degraded`/`down`) and `checks`: `store` (required),
+  `taxonomy`, `routes` and `deliveries` (optional). See docs/ADMINISTRATOR.md, "Health".
+  The older fields are kept. `tests/test_health_v1.py` covers the contract's conformance list.
+
+### Changed
+- **`GET /health` answers 503 when the router's own database cannot be read**, instead of 200
+  with `dlq_pending: 0`. The Docker HEALTHCHECK therefore fails in that case. Consumer
+  deliveries waiting in the dead-letter queue make the answer `degraded`, still HTTP 200.
+
 ## 1.2.0 — 2026-12-11 events/v1 contract; unencodable input is a 422
 
 ### Fixed

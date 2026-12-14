@@ -140,6 +140,25 @@ The image runs as non-root `appuser` (uid 10001); writable paths (`/events`,
 `/app/data`) are pre-created and `chown`ed to that user. A `/health` HEALTHCHECK ships
 in the Dockerfile and compose file.
 
+### Health (`GET /health`, health/v1)
+
+`GET /health` is public and speaks the suite's
+[health/v1](https://github.com/BulletproofSoftwareAI/bulletproof-marketplace/blob/main/contracts/health-v1.md)
+contract: `contract`, `name` (`event-router`), `version`, `status` (`ok`, `degraded` or
+`down`) and one entry in `checks` per dependency. HTTP 200 while `ok` or `degraded`, 503 when
+`down`; `Cache-Control: no-store`.
+
+| Check | Kind | Status |
+|---|---|---|
+| `store` | required | `ok` when the routing log and dead-letter queue can be read; `down` (503) with the error class when they cannot |
+| `taxonomy` | optional | `ok` with the category count; `off` when none is loaded (events are then accepted unvalidated) |
+| `routes` | optional | `ok` with the rule count; `off` when none is loaded |
+| `deliveries` | optional | `ok` when no consumer delivery waits in the dead-letter queue; `degraded` with the count when some do |
+
+The older fields (`uptime_seconds`, `taxonomy_loaded`, `routes_loaded`, `registry_loaded`,
+`events_received_total`, `dlq_pending`) are still in the answer. The Docker HEALTHCHECK fails
+only when the router is `down`.
+
 ## The runtime layer — operating the producers
 
 All `runtime/` scripts are optional. Overview in [OVERVIEW.md](OVERVIEW.md#the-runtime-layer);
