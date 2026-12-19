@@ -3,7 +3,10 @@
 All notable changes to bulletproof-event-router. The version source is
 `app/__init__.py` (`__version__`), reported by `GET /health`. Versions follow semver.
 
-## Unreleased
+## 1.3.0 — 2026-12-19 GET /health speaks health/v1
+
+Minor release: `GET /health` adds the suite's health/v1 fields and answers 503 when the router's
+own database cannot be read. The older fields are kept. No dependency change.
 
 ### Added
 - **`GET /health` speaks health/v1** (bulletproof-marketplace `contracts/health-v1.md`): it now
