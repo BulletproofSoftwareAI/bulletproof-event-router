@@ -18,6 +18,12 @@ own database cannot be read. The older fields are kept. No dependency change.
 - **`GET /health` answers 503 when the router's own database cannot be read**, instead of 200
   with `dlq_pending: 0`. The Docker HEALTHCHECK therefore fails in that case. Consumer
   deliveries waiting in the dead-letter queue make the answer `degraded`, still HTTP 200.
+- **`status` in `GET /health` now follows health/v1.** Up to 1.2.0 it was always `"ok"` with
+  HTTP 200. It is now `"degraded"` (HTTP 200) while deliveries wait in the dead-letter queue, and
+  `"down"` with **HTTP 503** when the router's own database cannot be read. A monitor that checks
+  `status == "ok"` will alert in those states. Adopting health/v1 needs no v2 of the contract
+  (bulletproof-marketplace `contracts/health-v1.md`), and the bulletproofsoftware installer's
+  event-router check already treats only `ok` as healthy.
 
 ## 1.2.0 — 2026-12-11 events/v1 contract; unencodable input is a 422
 
