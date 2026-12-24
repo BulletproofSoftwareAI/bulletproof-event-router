@@ -181,7 +181,8 @@ runtime/emit-event.sh session start '{"session_id":"abc"}'
 The router is a component of
 [bulletproofsoftware](https://github.com/BulletproofSoftwareAI/bulletproofsoftware), which
 runs the Bulletproof tools as one Docker Compose stack. Its
-[v1.0.7](https://github.com/BulletproofSoftwareAI/bulletproofsoftware/releases/tag/v1.0.7)
+v1.0.7 (in preparation; the latest published release is
+[v1.0.6](https://github.com/BulletproofSoftwareAI/bulletproofsoftware/releases/tag/v1.0.6))
 release records:
 
 - `components.lock` pins this repository at tag `v1.1.4`
