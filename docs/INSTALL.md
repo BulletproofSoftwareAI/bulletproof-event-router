@@ -118,7 +118,7 @@ prune-during-ingest concurrency test against a real router process (checks
 ```bash
 pip install -r requirements-dev.txt
 pytest -q
-# → 111 passed, 1 skipped, 3 subtests passed (the skip is an operator-only check that needs OBS_OLD_PG_LITERAL_SHA256)
+# → 244 passed, 1 skipped, 3 subtests passed (the skip is an operator-only check that needs OBS_OLD_PG_LITERAL_SHA256)
 ```
 
 ## 5. (Optional) Wire in the runtime producers

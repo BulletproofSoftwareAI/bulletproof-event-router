@@ -8,7 +8,7 @@
 services:
   event-router:
     # The published release image, pinned by digest (built from this repo's release tag).
-    image: ghcr.io/bulletproofsoftwareai/bulletproof-event-router:1.2.0@sha256:654a5668db7e6cee99f1306d45cb5862c289c734f94f58917140df8d31152ee2
+    image: ghcr.io/bulletproofsoftwareai/bulletproof-event-router:1.3.0@sha256:22d4f5c87b22da2a09758e76f7ad06f2d69479ff030c570d5fef98668919b46c
     restart: unless-stopped
     env_file: .env
     environment:

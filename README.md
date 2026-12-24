@@ -6,8 +6,9 @@
 
 > 📺 **Media:** a generated slide deck, explainer video, and briefing document live in
 > [`media/`](media/). Full documentation is in [`docs/`](docs/) (start with
-> [OVERVIEW](docs/OVERVIEW.md)). The infographic, deck, video and briefing describe 1.1.3 as
-> shipped in Bulletproof suite v1.0.0 (2026-11-28); the docs describe the current release
+> [OVERVIEW](docs/OVERVIEW.md)). The deck, video and briefing describe 1.1.3 as
+> shipped in Bulletproof suite v1.0.0 (2026-11-28); the infographic was regenerated on
+> 2026-12-17 and still names that suite release. The docs describe the current release
 > and are authoritative.
 
 `bulletproof-event-router` is a FastAPI service that gives a multi-agent system a single
@@ -180,12 +181,12 @@ runtime/emit-event.sh session start '{"session_id":"abc"}'
 The router is a component of
 [bulletproofsoftware](https://github.com/BulletproofSoftwareAI/bulletproofsoftware), which
 runs the Bulletproof tools as one Docker Compose stack. Its
-[v1.0.0](https://github.com/BulletproofSoftwareAI/bulletproofsoftware/releases/tag/v1.0.0)
-release (2026-11-28) records:
+[v1.0.7](https://github.com/BulletproofSoftwareAI/bulletproofsoftware/releases/tag/v1.0.7)
+release records:
 
-- `components.lock` pins this repository at tag `v1.1.3`
-  (`e6a6e87f35a46d4a0592426b479f49194d8e709a`), for the `python-services` image. `v1.1.4`
-  (the standalone install) is not in that release.
+- `components.lock` pins this repository at tag `v1.1.4`
+  (`c093f7a2ba5783d8af69ea6a672dfad4a0bd0e4d`), for the `python-services` image. `v1.2.0`
+  (the events/v1 contract) and later are not in that release.
 - The stack takes `app/`, `requirements.txt` and `config.example/taxonomy.yaml` from this
   repository, with routing rules and a workflow registry of its own. It does not take
   `runtime/`: none of the hook, bridge or poller scripts runs in the stack.

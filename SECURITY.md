@@ -6,7 +6,9 @@ This document describes how to report security vulnerabilities in the **event-ro
 
 | Version Range | Supported |
 |---------------|-----------|
-| `1.1.x` (current) | Yes — receives security fixes |
+| `1.3.x` (current) | Yes — receives security fixes |
+| `1.2.x` | Security fixes only, until 2027-03-19 |
+| `1.1.x` | Security fixes only, until 2027-03-11 |
 | Any pre-release / branch builds | No — use only for testing |
 
 When a new minor or major release ships, the previous minor remains supported for 90 days for security fixes only.

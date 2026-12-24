@@ -262,6 +262,7 @@ curl http://localhost:8085/metrics   # counters, P99 latency, per-category, ws c
 | `POST` | `/events/sync` | Emit and wait for the routing decision. |
 | `GET` | `/events` | Query the routing log (`category`, `correlation_id`, `limit`; `after_id` = rows with a greater id, ascending — for tailing). |
 | `GET` | `/events/{event_id}` | One routing-log entry. |
+| `GET` | `/contracts/events/v1` | The events/v1 JSON Schema as shipped, with its sha256 in `X-Contract-SHA256`. |
 | `GET` | `/workflows` | Workflow health summary + aggregate. |
 | `GET` | `/workflows/{name}` | One workflow's health. |
 | `POST` | `/workflows/{name}/health` | Upsert health (HMAC-authenticated). |
