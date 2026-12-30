@@ -14,7 +14,7 @@ should get it, and passes it on. A program that sends events does not need to kn
 3. The rules in `routing-rules.yaml` say who gets it. One event can match several rules.
 4. The router delivers it and writes the decision to its log.
 5. A delivery that fails is kept and tried again every 60 seconds, three times by default. After that you can send it
-   again yourself.
+   again yourself. After 30 days by default it is deleted, delivered or not.
 
 `POST /events` does not wait long for the routing. `POST /events/sync` always answers with the decision.
 
