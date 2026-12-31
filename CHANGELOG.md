@@ -3,6 +3,12 @@
 All notable changes to bulletproof-event-router. The version source is
 `app/__init__.py` (`__version__`), reported by `GET /health`. Versions follow semver.
 
+## Unreleased
+
+### Changed
+
+- **New overview picture, briefing and slide deck.** They describe 1.3.0 (before: 1.1.3). The video is still the one for 1.1.3.
+
 ## 1.3.0 — 2026-12-19 GET /health speaks health/v1
 
 Minor release: `GET /health` adds the suite's health/v1 fields and answers 503 when the router's

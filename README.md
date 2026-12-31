@@ -6,9 +6,8 @@
 
 > 📺 **Media:** a generated slide deck, explainer video, and briefing document live in
 > [`media/`](media/). Full documentation is in [`docs/`](docs/) (start with
-> [OVERVIEW](docs/OVERVIEW.md)). The deck, video and briefing describe 1.1.3 as
-> shipped in Bulletproof suite v1.0.0 (2026-11-28); the infographic was regenerated on
-> 2026-12-17 and still names that suite release. The docs describe the current release
+> [OVERVIEW](docs/OVERVIEW.md)). The infographic, deck and briefing
+> describe 1.3.0; the video is still the one for 1.1.3. The docs describe the current release
 > and are authoritative.
 
 `bulletproof-event-router` is a FastAPI service that gives a multi-agent system a single
