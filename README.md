@@ -50,6 +50,7 @@ cp config.example/*.yaml ~/.config/event-router/
 export EVENTS_DIR=~/.config/event-router
 ```
 
+The router does not start without `taxonomy.yaml`; the other two files are optional.
 `EVENTS_DIR` defaults to `~/.claude/events` if unset. `DLQ_PATH` overrides the
 dead-letter-queue location.
 

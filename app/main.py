@@ -349,6 +349,20 @@ def _load_yaml(path: Path) -> dict:
         return {}
 
 
+def _categories(taxonomy: Any) -> dict:
+    """The event categories of a loaded taxonomy; {} when it has none."""
+    found = taxonomy.get("categories") if isinstance(taxonomy, dict) else None
+    return found if isinstance(found, dict) else {}
+
+
+def require_taxonomy() -> None:
+    """Stop the start when there is no event list: without it no event could be checked."""
+    if not _categories(_state["taxonomy"]):
+        why = "has no usable 'categories'" if TAXONOMY_PATH.exists() else "does not exist"
+        raise RuntimeError(f"the event router does not start without its event list: {TAXONOMY_PATH} {why}. "
+                           "Copy config.example/taxonomy.yaml there, or set EVENTS_DIR to the directory that holds it.")
+
+
 def reload_configs(force: bool = False) -> dict[str, bool]:
     """Reload taxonomy, routes, and registry if their mtime changed. Returns map of changed configs."""
     changed: dict[str, bool] = {}
@@ -358,6 +372,9 @@ def reload_configs(force: bool = False) -> dict[str, bool]:
         mtime = path.stat().st_mtime
         if force or mtime != _state["config_mtime"][key]:
             data = _load_yaml(path)
+            if key == "taxonomy" and data and not _categories(data):
+                log.error("%s lists no event categories; keeping the list already loaded", path)
+                data = {}
             _state[key] = data if data else _state[key]
             _state["config_mtime"][key] = mtime
             changed[key] = True
@@ -383,12 +400,7 @@ async def _config_watcher() -> None:
 
 def validate_event(category: str, event_type: str) -> tuple[bool, str]:
     """Return (valid, reason). Unknown category/type rejected."""
-    taxonomy = _state.get("taxonomy", {}).get("categories", {})
-    if not taxonomy:
-        # If no taxonomy loaded, fail open with warning — but log
-        log.warning("No taxonomy loaded — accepting event %s.%s without validation", _lg(category), _lg(event_type))
-        return True, "no taxonomy loaded"
-    cat_def = taxonomy.get(category)
+    cat_def = _categories(_state["taxonomy"]).get(category)
     if cat_def is None:
         return False, f"unknown category: {category}"
     events = cat_def.get("events", {})
@@ -932,6 +944,7 @@ async def _broadcast_ws(event: dict[str, Any]) -> None:
 async def lifespan(app: FastAPI):
     db_init()
     reload_configs(force=True)
+    require_taxonomy()
     log.info("Loaded taxonomy: %d categories", len(_state["taxonomy"].get("categories", {})))
     log.info("Loaded routes: %d rules", len(_state["routes"].get("routes", []) + _state["routes"].get("rules", [])))
     log.info("Loaded registry: %d workflows", len(_state["registry"].get("workflows", {})))
@@ -1038,7 +1051,7 @@ async def health() -> JSONResponse:
         checks.append(health_v1.check("store", "down", type(exc).__name__))
     categories = len((_state.get("taxonomy") or {}).get("categories") or {})
     checks.append(health_v1.check("taxonomy", "ok", f"{categories} categories") if categories else
-                  health_v1.check("taxonomy", "off", "not configured; events are accepted unvalidated"))
+                  health_v1.check("taxonomy", "off", "not configured; every event is refused"))
     routes = _state.get("routes") or {}
     rules = len(routes.get("routes") or routes.get("rules") or [])
     checks.append(health_v1.check("routes", "ok", f"{rules} rules") if rules else

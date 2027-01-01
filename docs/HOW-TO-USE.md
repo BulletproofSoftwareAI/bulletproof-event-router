@@ -89,8 +89,8 @@ categories, each with typed events and payload schemas:
 
 **Validation behavior** (see `validate_event`): an unknown *category* is **rejected**;
 an unknown *type* within a known category is **accepted** (the taxonomy explicitly
-allows "room for growth"). If no taxonomy is loaded at all, the router **fails open**
-and accepts everything with a logged warning.
+allows "room for growth"). The router does not start without
+a taxonomy.
 
 Event naming convention: `category.action[.detail]`, all lowercase, max 3 levels.
 
