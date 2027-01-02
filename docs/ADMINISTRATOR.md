@@ -241,6 +241,39 @@ from `POLLER_REGISTRY`.
 
 ## Operations
 
+### Upgrading from 1.3.0 or older: check the event list first
+
+Since 1.4.0 the router does not start without a readable `taxonomy.yaml` that lists categories.
+Older versions started without one and accepted every event unchecked. You are affected only if
+that file is missing, empty, invalid or unreadable. The repository's `docker-compose.yml` mounts
+`config.example`, which holds a valid list.
+
+Check **before** you upgrade, while the old version still runs. With Docker Compose, in the
+directory of your compose file:
+
+```bash
+docker compose exec event-router python -c "import os, yaml; p = os.environ['EVENTS_DIR'] + '/taxonomy.yaml'; print(p, len(yaml.safe_load(open(p, encoding='utf-8'))['categories']), 'categories')"
+```
+
+Without Docker, in the repository, with the Python environment and as the user the router runs as:
+
+```bash
+export EVENTS_DIR="${EVENTS_DIR:-$HOME/.claude/events}"   # the value the router uses
+python -c "import os, yaml; p = os.environ['EVENTS_DIR'] + '/taxonomy.yaml'; print(p, len(yaml.safe_load(open(p, encoding='utf-8'))['categories']), 'categories')"
+```
+
+The path and a number above 0 (11 for the example list): upgrade. An error or 0: put a list in
+place first. In a checkout of this repository, with `EVENTS_DIR` set to the directory on the host
+(for Docker: the one mounted at the container's `EVENTS_DIR`):
+
+```bash
+cp config.example/taxonomy.yaml "$EVENTS_DIR/taxonomy.yaml"   # replaces a file already there
+chmod a+rx "$EVENTS_DIR" && chmod a+r "$EVENTS_DIR/taxonomy.yaml"   # the image runs as uid 10001
+```
+
+If you send categories of your own, add them under `categories:`; the router refuses a category
+that is not listed. Then run the check again. There is no setting that accepts every event.
+
 ### Persistence & backup
 
 Everything durable lives in the single SQLite file at `DLQ_PATH` (DLQ, routing log,
@@ -267,7 +300,8 @@ can also export the routing log through `GET /events`.
 The service logs every routing decision, config reload and prune summary at `INFO`.
 A missing `routing-rules.yaml` or `workflow-registry.yaml` logs nothing and the service runs
 with empty defaults. Without a `taxonomy.yaml` that lists categories the router **does not
-start**, and says so. A reload that finds no categories keeps the list already loaded. The
+start**, and says so. The same holds when one of the three files is there but cannot be read.
+A reload that finds no categories, or cannot read the file, keeps the list already loaded. The
 bridge writes to `BRIDGE_LOG_PATH` (default `/tmp/observability-bridge.log`).
 
 ## Known gaps / things to check
