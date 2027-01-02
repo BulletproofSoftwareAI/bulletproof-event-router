@@ -45,9 +45,12 @@
         @media (max-width: 800px) { .row { grid-template-columns: 1fr; } }
         a { color: var(--accent); }
         code { background: var(--surface-2); padding: 1px 4px; border-radius: 3px; font-size: 11px; }
+        .sign-out { float: right; margin: 0; }
+        .sign-out button { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
     </style>
 </head>
 <body>
+    {% if request.state.signed_in %}<form class="sign-out" method="post" action="/signout"><button type="submit">Sign out</button></form>{% endif %}
     <h1>Event Router</h1>
     <div class="sub">Workflow health · DLQ · routing audit · <span id="last-updated">Last updated: —</span></div>
 

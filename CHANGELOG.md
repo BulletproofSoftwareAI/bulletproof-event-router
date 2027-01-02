@@ -5,6 +5,19 @@ All notable changes to bulletproof-event-router. The version source is
 
 ## Unreleased
 
+### Added
+
+- **Sign-in page for the dashboard.** Opened in a browser, `/` now shows a form; enter
+  `EVENT_ROUTER_TOKEN` and the page works, with a sign-out button. Rules and limits:
+  docs/ADMINISTRATOR.md, "Sign-in with a browser". Upgrade: nothing to do. Scripts that send a header
+  get the same answers as before. A request without a token that asks for HTML still gets 401, now with
+  the form as its body. `BROWSER_SIGNIN=0` keeps the earlier JSON answer.
+
+### Fixed
+
+- **The dashboard page opens again.** With the pinned Starlette 1.x, `GET /` answered 500 even with a
+  valid token.
+
 ## 1.4.0 — 2027-01-01 No start without an event list
 
 Minor release: an installation whose `taxonomy.yaml` is missing or lists no categories no longer starts.

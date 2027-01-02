@@ -50,6 +50,7 @@ from pydantic import BaseModel, Field, field_validator
 from . import __version__
 from . import health_v1
 from . import retention
+from .signin import BrowserSignin, signin_enabled
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("event-router")
@@ -999,6 +1000,8 @@ EVENT_ROUTER_TOKEN = os.environ.get("EVENT_ROUTER_TOKEN", "")
 # accepts EVENT_ROUTER_TOKEN.
 EVENT_ROUTER_ADMIN_TOKEN = os.environ.get("EVENT_ROUTER_ADMIN_TOKEN", "")
 _PUBLIC_PATHS = {"/health", "/metrics"}
+# A browser cannot send the header; app/signin.py gives it a form and a session cookie.
+SIGNIN = BrowserSignin("event-router", "Event Router", "EVENT_ROUTER_TOKEN", enabled=signin_enabled())
 
 
 def _token_ok(presented: str, expected: str | None = None) -> bool:
@@ -1023,6 +1026,9 @@ async def require_router_token(request: Request, call_next):
     expected = EVENT_ROUTER_TOKEN
     if request.url.path.startswith("/admin/") and EVENT_ROUTER_ADMIN_TOKEN:
         expected = EVENT_ROUTER_ADMIN_TOKEN
+    # A session holds EVENT_ROUTER_TOKEN. Where only another token opens the route, a form cannot help.
+    if not presented and expected == EVENT_ROUTER_TOKEN:
+        return await SIGNIN.answer(request, os.fsencode(expected), call_next)
     if not _token_ok(presented, expected):
         return JSONResponse({"detail": "Unauthorized"}, status_code=401)
     return await call_next(request)
@@ -1392,11 +1398,18 @@ async def ws_endpoint(ws: WebSocket) -> None:
             if ws.headers.get("authorization", "").lower().startswith("bearer ") else "")
         or ws.query_params.get("token", "")
     )
-    if not _token_ok(presented):
+    by_session = not presented and SIGNIN.socket_ok(ws, os.fsencode(EVENT_ROUTER_TOKEN))
+    if not by_session and not _token_ok(presented):
         await ws.close(code=1008, reason="Unauthorized")
         return
     await ws.accept()
     _state["ws_clients"].add(ws)
+    if by_session:
+        try:
+            await SIGNIN.hold(ws, os.fsencode(EVENT_ROUTER_TOKEN))
+        finally:
+            _state["ws_clients"].discard(ws)
+        return
     try:
         while True:
             await ws.receive_text()  # Keepalive
@@ -1406,4 +1419,5 @@ async def ws_endpoint(ws: WebSocket) -> None:
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request):
-    return templates.TemplateResponse("dashboard.html", {"request": request})
+    # Starlette 1.x takes the request first; the older (name, {"request": ...}) form fails.
+    return templates.TemplateResponse(request, "dashboard.html", {})
