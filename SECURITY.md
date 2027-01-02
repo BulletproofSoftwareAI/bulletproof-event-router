@@ -6,7 +6,8 @@ This document describes how to report security vulnerabilities in the **event-ro
 
 | Version Range | Supported |
 |---------------|-----------|
-| `1.4.x` (current) | Yes — receives security fixes |
+| `1.5.x` (current) | Yes — receives security fixes |
+| `1.4.x` | Security fixes only, until 2027-04-01 |
 | `1.3.x` | Security fixes only, until 2027-04-01 |
 | `1.2.x` | Security fixes only, until 2027-03-19 |
 | `1.1.x` | Security fixes only, until 2027-03-11 |
