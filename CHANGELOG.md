@@ -13,7 +13,8 @@ unchanged. No dependency change.
 ### Upgrade
 
 - **By itself, at the first start:** the sign-in form is on. The database does not change and nothing is deleted.
-- **From 1.3.0 or older, check the event list first:** since 1.4.0 the router does not start without one. The commands are in
+- **From 1.3.0 or older, check the event list first:** since 1.4.0 the router does not start without one, nor when `categories:` is a
+  YAML list (`- session`) instead of names with a colon (`session:`). The commands are in
   docs/ADMINISTRATOR.md, "Upgrading from 1.3.0 or older".
 - **To do, for a Compose install:** run this in the folder of your `docker-compose.yml` (on macOS, write `shasum -a 256` for
   `sha256sum`). It replaces `docker-compose.yml`, so carry over your own changes to that file, for example another folder mounted at
@@ -34,6 +35,8 @@ unchanged. No dependency change.
 - **What behaves differently:** a request without a token that asks for HTML still gets 401, now with the sign-in form as its body instead
   of JSON. Every request that sends a token in a header gets the same answer as before, except that `GET /` works. To keep the JSON answer
   and have no browser sign-in, set `BROWSER_SIGNIN=0` in `.env` before you start the new version.
+- **If you run several workers:** browser sign-in needs one process, because each keeps its own sign-ins in memory. The image runs one
+  worker. If you start more, set `BROWSER_SIGNIN=0`.
 
 ### To go back to 1.4.0
 

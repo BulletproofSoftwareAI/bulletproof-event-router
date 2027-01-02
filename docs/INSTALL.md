@@ -90,6 +90,8 @@ docker compose logs -f event-router
 
 The exposed host port is `127.0.0.1:${EVENT_ROUTER_PORT:-8085}` (loopback only).
 
+### Use the image of this release
+
 The `docker-compose.yml` inside a release tag names the image of the release before it, because an image
 digest exists only after the release. Every release after 1.4.0 therefore attaches
 `bulletproof-event-router-docker-compose.yml`: the same file, set to exactly that release's

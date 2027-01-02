@@ -287,21 +287,22 @@ from `POLLER_REGISTRY`.
 
 Since 1.4.0 the router does not start without a readable `taxonomy.yaml` that lists categories.
 Older versions started without one and accepted every event unchecked. You are affected only if
-that file is missing, empty, invalid or unreadable. The repository's `docker-compose.yml` mounts
+that file is missing, empty, invalid or unreadable, or if `categories:` is a YAML list (`- session`)
+instead of names with a colon (`session:`), as in the example file. The repository's `docker-compose.yml` mounts
 `config.example`, which holds a valid list.
 
 Check **before** you upgrade, while the old version still runs. With Docker Compose, in the
 directory of your compose file:
 
 ```bash
-docker compose exec event-router python -c "import os, yaml; p = os.environ['EVENTS_DIR'] + '/taxonomy.yaml'; print(p, len(yaml.safe_load(open(p, encoding='utf-8'))['categories']), 'categories')"
+docker compose exec event-router python -c "import os, yaml; p = os.environ['EVENTS_DIR'] + '/taxonomy.yaml'; t = yaml.safe_load(open(p, encoding='utf-8')); c = t.get('categories') if isinstance(t, dict) else None; print(p, len(c) if isinstance(c, dict) else 0, 'categories')"
 ```
 
 Without Docker, in the repository, with the Python environment and as the user the router runs as:
 
 ```bash
 export EVENTS_DIR="${EVENTS_DIR:-$HOME/.claude/events}"   # the value the router uses
-python -c "import os, yaml; p = os.environ['EVENTS_DIR'] + '/taxonomy.yaml'; print(p, len(yaml.safe_load(open(p, encoding='utf-8'))['categories']), 'categories')"
+python -c "import os, yaml; p = os.environ['EVENTS_DIR'] + '/taxonomy.yaml'; t = yaml.safe_load(open(p, encoding='utf-8')); c = t.get('categories') if isinstance(t, dict) else None; print(p, len(c) if isinstance(c, dict) else 0, 'categories')"
 ```
 
 The path and a number above 0 (11 for the example list): upgrade. An error or 0: put a list in
@@ -313,7 +314,7 @@ cp config.example/taxonomy.yaml "$EVENTS_DIR/taxonomy.yaml"   # replaces a file 
 chmod a+rx "$EVENTS_DIR" && chmod a+r "$EVENTS_DIR/taxonomy.yaml"   # the image runs as uid 10001
 ```
 
-If you send categories of your own, add them under `categories:`; the router refuses a category
+If you send categories of your own, add them under `categories:` in the same form as the example; the router refuses a category
 that is not listed. Then run the check again. There is no setting that accepts every event.
 
 ### Persistence & backup
@@ -327,8 +328,9 @@ can also export the routing log through `GET /events`.
 
 ### Scaling notes
 
-- The service runs with `--workers 1`. Metrics and the WebSocket client set are
-  **in-process**, so multiple workers would each keep separate metrics/ws state. Keep
+- The service runs with `--workers 1`. Metrics, the WebSocket client set and browser
+  sign-ins are **in-process**, so multiple workers would each keep their own, and a signed-in
+  browser would be asked for the token again whenever another worker answers. Keep
   a single worker unless you add shared state. (Multiple workers would still be one
   writer per process; the single-writer rule is about other *programs*.)
 - Throughput target (per the source's REQ notes) is ~100 events/sec/category; routing
