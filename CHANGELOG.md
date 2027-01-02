@@ -5,6 +5,11 @@ All notable changes to bulletproof-event-router. The version source is
 
 ## Unreleased
 
+## 1.4.0 — 2027-01-01 No start without an event list
+
+Minor release: an installation whose `taxonomy.yaml` is missing or lists no categories no longer starts.
+Check the file before you upgrade. No dependency change.
+
 ### Changed
 
 - **The router does not start without its event list.** Without a `taxonomy.yaml` that lists
