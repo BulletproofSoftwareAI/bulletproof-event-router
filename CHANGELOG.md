@@ -25,6 +25,15 @@ All notable changes to bulletproof-event-router. The version source is
 - **The upgrade to 1.4.0 has full commands** to check the event list before you upgrade from 1.3.0 or
   older, and to put one in place: docs/ADMINISTRATOR.md, "Upgrading from 1.3.0 or older".
 
+### Changed
+
+- **`docker-compose.yml` starts the 1.4.0 image**; in the 1.4.0 tag it still starts 1.3.0, which accepts every event
+  unchecked when there is no event list. An existing Compose install: check that the folder mounted at `/config` holds a
+  `taxonomy.yaml` that lists categories, take the new file and run `docker compose up -d`. The data volume stays.
+- **Each release attaches a compose file that starts exactly that release**,
+  `bulletproof-event-router-docker-compose.yml`, pinned by digest and listed in the checksum file. The `docker-compose.yml` inside
+  a tag names the release before it. See docs/INSTALL.md. Nothing to do for an existing install.
+
 ## 1.4.0 — 2027-01-01 No start without an event list
 
 Minor release: an installation whose `taxonomy.yaml` is missing or lists no categories no longer starts.
