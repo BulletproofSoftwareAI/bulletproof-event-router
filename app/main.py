@@ -348,6 +348,8 @@ def _load_yaml(path: Path) -> dict:
     except yaml.YAMLError as exc:
         log.error("Failed to parse %s: %s", path, exc)
         return {}
+    except UnicodeDecodeError as exc:
+        raise OSError(f"{path} is not UTF-8 text: {exc}") from exc
 
 
 def _categories(taxonomy: Any) -> dict:
@@ -944,7 +946,12 @@ async def _broadcast_ws(event: dict[str, Any]) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db_init()
-    reload_configs(force=True)
+    try:
+        reload_configs(force=True)
+    except OSError as exc:
+        raise RuntimeError(f"the event router does not start, it cannot read its configuration: {exc}. Make the file "
+                           "readable for the user the router runs as, or set EVENTS_DIR to the directory that holds "
+                           "taxonomy.yaml.") from exc
     require_taxonomy()
     log.info("Loaded taxonomy: %d categories", len(_state["taxonomy"].get("categories", {})))
     log.info("Loaded routes: %d rules", len(_state["routes"].get("routes", []) + _state["routes"].get("rules", [])))

@@ -18,6 +18,13 @@ All notable changes to bulletproof-event-router. The version source is
 - **The dashboard page opens again.** With the pinned Starlette 1.x, `GET /` answered 500 even with a
   valid token.
 
+### Fixed
+
+- **A configuration file that cannot be read is named at start, with what to do.** The router already
+  refused to start then, but showed only a Python error. No setup that started before is affected.
+- **The upgrade to 1.4.0 has full commands** to check the event list before you upgrade from 1.3.0 or
+  older, and to put one in place: docs/ADMINISTRATOR.md, "Upgrading from 1.3.0 or older".
+
 ## 1.4.0 — 2027-01-01 No start without an event list
 
 Minor release: an installation whose `taxonomy.yaml` is missing or lists no categories no longer starts.

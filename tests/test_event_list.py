@@ -46,6 +46,45 @@ def test_no_start_with_an_event_list_that_lists_nothing(main, tmp_path, text):
         start(main)
 
 
+@pytest.mark.parametrize("make", [
+    lambda path: path.mkdir(),
+    lambda path: path.write_bytes(b"categories: {s\xff: {}}\n"),
+], ids=["a directory", "not UTF-8"])
+def test_no_start_with_an_event_list_that_cannot_be_read(main, tmp_path, make):
+    make(tmp_path / "taxonomy.yaml")
+    with pytest.raises(RuntimeError, match=r"cannot read its configuration: .*taxonomy\.yaml.*EVENTS_DIR"):
+        start(main)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+@pytest.mark.parametrize("closed", ["taxonomy.yaml", "."])
+def test_no_start_without_the_right_to_read_the_event_list(main, tmp_path, monkeypatch, closed):
+    events = tmp_path / "events"
+    events.mkdir()
+    shutil.copy(EXAMPLE, events)
+    monkeypatch.setattr(main, "TAXONOMY_PATH", events / "taxonomy.yaml")
+    target = events / closed
+    mode = target.stat().st_mode
+    target.chmod(0)
+    try:
+        with pytest.raises(RuntimeError, match=r"does not start.*taxonomy\.yaml.*EVENTS_DIR"):
+            start(main)
+    finally:
+        target.chmod(mode)
+
+
+def test_a_reload_that_cannot_read_the_list_keeps_the_loaded_one(main, tmp_path):
+    path = tmp_path / "taxonomy.yaml"
+    shutil.copy(EXAMPLE, path)
+    main.reload_configs(force=True)
+    path.write_bytes(b"\xff")
+    os.utime(path, (1, 1))
+    with pytest.raises(OSError, match="taxonomy.yaml"):  # the watcher logs it and tries again
+        main.reload_configs()
+    assert main.validate_event("session", "start")[0]
+    assert not main.validate_event("not_listed", "x")[0]
+
+
 def test_starts_with_the_example_list_alone(main, tmp_path):
     shutil.copy(EXAMPLE, tmp_path)
     start(main)
