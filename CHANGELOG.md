@@ -5,6 +5,72 @@ All notable changes to bulletproof-event-router. The version source is
 
 ## Unreleased
 
+## 1.5.0 — 2027-01-01 Sign in to the dashboard with a browser
+
+Minor release: a person with a browser can sign in and use the dashboard, and the dashboard page opens again. Header and API access is
+unchanged. No dependency change.
+
+### Upgrade
+
+- **By itself, at the first start:** the sign-in form is on. The database does not change and nothing is deleted.
+- **From 1.3.0 or older, check the event list first:** since 1.4.0 the router does not start without one, nor when `categories:` is a
+  YAML list (`- session`) instead of names with a colon (`session:`). The commands are in
+  docs/ADMINISTRATOR.md, "Upgrading from 1.3.0 or older".
+- **To do, for a Compose install:** run this in the folder of your `docker-compose.yml` (on macOS, write `shasum -a 256` for
+  `sha256sum`). It replaces `docker-compose.yml`, so carry over your own changes to that file, for example another folder mounted at
+  `/config`. The data volume and `.env` stay.
+
+  ```bash
+  base=https://github.com/BulletproofSoftwareAI/bulletproof-event-router/releases/download/v1.5.0
+  curl -fsSLO "$base/bulletproof-event-router-docker-compose.yml"
+  curl -fsSLO "$base/SHA256SUMS"
+  sha256sum -c --ignore-missing SHA256SUMS &&
+    mv bulletproof-event-router-docker-compose.yml docker-compose.yml &&
+    docker compose up -d
+  ```
+
+- **To do, for an install from source or a self-built image:** `git fetch --tags && git checkout v1.5.0`, then restart the router or
+  build the image again.
+- **The `docker-compose.yml` in the repository still starts 1.4.0.** The file attached to the release starts 1.5.0.
+- **What behaves differently:** a request without a token that asks for HTML still gets 401, now with the sign-in form as its body instead
+  of JSON. Every request that sends a token in a header gets the same answer as before, except that `GET /` works. To keep the JSON answer
+  and have no browser sign-in, set `BROWSER_SIGNIN=0` in `.env` before you start the new version.
+- **If you run several workers:** browser sign-in needs one process, because each keeps its own sign-ins in memory. The image runs one
+  worker. If you start more, set `BROWSER_SIGNIN=0`.
+
+### To go back to 1.4.0
+
+Start the `docker-compose.yml` of the **1.5.0** tag, which names the 1.4.0 image (the file in the 1.4.0 tag starts 1.3.0). Nothing in the
+database has to be undone. 1.4.0 ignores `BROWSER_SIGNIN`, has no sign-in, and its dashboard page answers 500.
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/BulletproofSoftwareAI/bulletproof-event-router/v1.5.0/docker-compose.yml &&
+  docker compose up -d
+```
+
+For an install from source: `git checkout v1.4.0`, then restart the router or build the image again.
+
+### Added
+
+- **Sign-in page for the dashboard.** Opened in a browser, `/` now shows a form; enter `EVENT_ROUTER_TOKEN` and the page works, with a
+  sign-out button. A session lasts 12 hours at most and ends when the router restarts. Rules and limits: docs/ADMINISTRATOR.md, "Sign-in
+  with a browser". `BROWSER_SIGNIN=0` switches it off.
+
+### Changed
+
+- **`docker-compose.yml` starts the 1.4.0 image**; in the 1.4.0 tag it still starts 1.3.0, which accepts every event unchecked when there
+  is no event list.
+- **Each release attaches a compose file that starts exactly that release**, `bulletproof-event-router-docker-compose.yml`, pinned by
+  digest and listed in the checksum file. The `docker-compose.yml` inside a tag names the release before it. See docs/INSTALL.md.
+
+### Fixed
+
+- **The dashboard page opens again.** With the pinned Starlette 1.x, `GET /` answered 500 even with a valid token.
+- **A configuration file that cannot be read is named at start, with what to do.** The router already refused to start then, but showed
+  only a Python error. No setup that started before is affected.
+- **The upgrade to 1.4.0 has full commands** to check the event list before you upgrade from 1.3.0 or older, and to put one in place:
+  docs/ADMINISTRATOR.md, "Upgrading from 1.3.0 or older".
+
 ## 1.4.0 — 2027-01-01 No start without an event list
 
 Minor release: an installation whose `taxonomy.yaml` is missing or lists no categories no longer starts.

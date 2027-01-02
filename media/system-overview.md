@@ -1,6 +1,6 @@
-# bulletproof-event-router 1.3.0: system overview
+# bulletproof-event-router 1.5.0: system overview
 
-This page describes bulletproof-event-router 1.3.0, released 2026-12-19. The README and `docs/` say more about each part.
+This page describes bulletproof-event-router 1.5.0, released 2027-01-01. The README and `docs/` say more about each part.
 
 ## What it does
 
@@ -10,7 +10,8 @@ should get it, and passes it on. A program that sends events does not need to kn
 ## The way of an event
 
 1. A program sends the event to `POST /events`. It has a category, a type, a source and a payload.
-2. The category must be in `taxonomy.yaml`. An unknown one is rejected.
+2. The category must be in `taxonomy.yaml`. An unknown one is rejected. Since 1.4.0 the router does not start
+   without that list.
 3. The rules in `routing-rules.yaml` say who gets it. One event can match several rules.
 4. The router delivers it and writes the decision to its log.
 5. A delivery that fails is kept and tried again every 60 seconds, three times by default. After that you can send it
@@ -36,8 +37,9 @@ get a clear 422 instead of an error in the router.
 
 ## Access and health
 
-Every route except `/health`, `/metrics` and `/static/*` needs the token from `EVENT_ROUTER_TOKEN`. If none is set, those
+Every route except `/health`, `/metrics`, `/static/*` and the sign-in form needs the token from `EVENT_ROUTER_TOKEN`. If none is set, those
 routes answer 503. A second token for `/admin/*` is optional.
+A person with a browser enters the same token in a form and stays signed in for up to 12 hours (new in 1.5.0).
 
 Since 1.3.0 `GET /health` follows health/v1, the suite's common format. It says `ok`, `degraded` while failed
 deliveries wait, or `down` with HTTP 503 when the router cannot read its own database.
@@ -66,8 +68,11 @@ docker compose up -d
 curl -s http://127.0.0.1:8085/health
 ```
 
+The `docker-compose.yml` in the repository starts the release before, 1.4.0, which has no sign-in form. To start
+1.5.0, see [Use the image of this release](../docs/INSTALL.md#use-the-image-of-this-release).
+
 ## Known limits
 
-- The page at `/` cannot send the token, so it answers 401. Use the JSON routes.
+- There is one shared token: no personal accounts, and no record of who signed in.
 - Retries come at a fixed pace. The pause between them does not grow.
 - Webhook calls are not signed.

@@ -6,7 +6,8 @@ This document describes how to report security vulnerabilities in the **event-ro
 
 | Version Range | Supported |
 |---------------|-----------|
-| `1.4.x` (current) | Yes — receives security fixes |
+| `1.5.x` (current) | Yes — receives security fixes |
+| `1.4.x` | Security fixes only, until 2027-04-01 |
 | `1.3.x` | Security fixes only, until 2027-04-01 |
 | `1.2.x` | Security fixes only, until 2027-03-19 |
 | `1.1.x` | Security fixes only, until 2027-03-11 |
@@ -50,6 +51,7 @@ Understanding what this service does and does not defend against.
 ### Trust boundaries
 
 - **Every route except `/health`, `/metrics` and `/static/*`**, including event submission (`POST /events`), requires the bearer token `EVENT_ROUTER_TOKEN` (`Authorization: Bearer …` or `X-Router-Token`). When the token is unset the router answers HTTP 503 to everything else (fail closed). `/admin/*` (prune) accepts only `EVENT_ROUTER_ADMIN_TOKEN` when that is set. The token is shared by all senders and events are not signed individually, so keep the port on loopback or a private network and do not expose it to the public internet.
+- **Browser sign-in** — a person enters the same token in a form and gets a session cookie. The rules and what they do not cover are in [docs/ADMINISTRATOR.md](docs/ADMINISTRATOR.md#sign-in-with-a-browser).
 - **Workflow health (`POST /workflows/{name}/health`)** — needs the router token and an HMAC signature derived from `WORKFLOW_HEALTH_HMAC_SECRET`. If that variable is blank the endpoint is disabled entirely and returns HTTP 503 (it fails closed rather than accepting unauthenticated writes). Set the secret to enable health reporting.
 - **Outbound webhooks** — routing rules dispatch to URLs you configure. The router will request whatever URL a rule names, so routing rules are a privileged configuration surface: anyone who can edit `routing-rules.yaml` can make the router issue requests from inside your network. Restrict write access to the config directory accordingly. Outbound webhook requests are unsigned.
 

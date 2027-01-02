@@ -226,8 +226,8 @@ endpoint — see [ADMINISTRATOR.md](ADMINISTRATOR.md#workflow-health-write-endpo
 `http://localhost:8085/` serves a live view: metrics cards (events received/routed,
 DLQ pending, P99 latency), a per-category chart, workflow health, and recent routing
 decisions. It refreshes every 5 s and subscribes to the `/ws` WebSocket for push
-updates. **Known gap:** the page sits behind the router token and cannot send it from a
-plain browser visit, so with auth on it answers 401; use the JSON endpoints instead.
+updates. The first visit shows a form: enter the router token (`EVENT_ROUTER_TOKEN`). **Sign out**
+is at the top of the page. See [ADMINISTRATOR.md](ADMINISTRATOR.md#sign-in-with-a-browser).
 
 ## 7a. Database retention
 
@@ -276,6 +276,8 @@ curl http://localhost:8085/metrics   # counters, P99 latency, per-category, ws c
 | `GET` | `/health` | Liveness (includes `version`). No token. |
 | `WS` | `/ws` | Live event stream (token via header, bearer, or `?token=`). |
 | `GET` | `/` | Dashboard. |
+| `GET`, `POST` | `/signin` | Sign-in form for a browser. No token. |
+| `POST` | `/signout` | End the browser session. |
 
 All routes not marked "No token" require `EVENT_ROUTER_TOKEN` (`/static/*` needs none
 either); `/admin/*` requires `EVENT_ROUTER_ADMIN_TOKEN` when one is configured.

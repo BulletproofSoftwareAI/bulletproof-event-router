@@ -6,8 +6,8 @@
 
 > 📺 **Media:** a generated slide deck, explainer video, and briefing document live in
 > [`media/`](media/). Full documentation is in [`docs/`](docs/) (start with
-> [OVERVIEW](docs/OVERVIEW.md)). The infographic, deck and briefing
-> describe 1.3.0; the video is still the one for 1.1.3. The docs describe the current release
+> [OVERVIEW](docs/OVERVIEW.md)). The briefing describes 1.5.0, the
+> infographic and deck describe 1.3.0; the video is still the one for 1.1.3. The docs describe the current release
 > and are authoritative.
 
 `bulletproof-event-router` is a FastAPI service that gives a multi-agent system a single
@@ -24,12 +24,12 @@ for failed deliveries.
 - **Dispatch** to n8n webhooks, conductor state, or direct actions.
 - **Recover** — failed deliveries land in a SQLite dead-letter queue with replay.
 - **Observe** — logs every routing decision, tracks workflow health against SLA,
-  propagates correlation IDs, and serves a small dashboard page at `/` (known gap:
-  the page cannot send the router token, so with auth on it answers 401; use the JSON
-  endpoints).
+  propagates correlation IDs, and serves a small dashboard page at `/`
+  ([sign in with the router token](docs/ADMINISTRATOR.md#sign-in-with-a-browser)).
 - **Retain** — prunes and archives its own database on a schedule or via
   `POST /admin/prune`, so nothing else ever has to open the file.
-- **Authenticate** — every route except `/health`, `/metrics` and `/static/*` needs a bearer token.
+- **Authenticate** — every route except `/health`, `/metrics` and `/static/*` needs a bearer token,
+  or a browser session opened with it.
 
 ## Configuration
 
@@ -77,6 +77,9 @@ curl -s http://127.0.0.1:8085/health
 export EVENT_ROUTER_TOKEN=$(sed -n 's/^EVENT_ROUTER_TOKEN=//p' .env | tail -1)
 ```
 
+This `docker-compose.yml` still starts the previous release, 1.4.0, which has no sign-in form. To start the
+current release, see [Use the image of this release](docs/INSTALL.md#use-the-image-of-this-release).
+
 The example config needs nothing else: its n8n webhook handlers ship commented out,
 so events route without n8n and nothing lands in the dead-letter queue. Port 8085 is
 this repo's row in the suite's shared [port table](https://github.com/BulletproofSoftwareAI/bulletproof-marketplace/blob/main/PORTS.md).
@@ -110,6 +113,7 @@ background. Use `POST /events/sync` to always get the decision.
 |-----|---------|---------|
 | `EVENT_ROUTER_TOKEN` | (unset) | **Required.** Bearer token for every route except `/health`, `/metrics`, `/static/*`. Unset = 503. |
 | `EVENT_ROUTER_ADMIN_TOKEN` | (unset) | Optional separate token for `/admin/*` (prune). |
+| `BROWSER_SIGNIN` | `1` | `0` switches the browser sign-in off. |
 | `EVENTS_DIR` | `~/.claude/events` | Directory holding the 3 YAML configs |
 | `DLQ_PATH` | `$EVENTS_DIR/dead-letter-queue.sqlite` | The router's SQLite database (DLQ, routing log, health) |
 | `N8N_BASE_URL` | `http://localhost:5678` | n8n base for webhook dispatch |

@@ -41,6 +41,7 @@ checks `PRAGMA integrity_check` = `ok` with no event lost.
 |-----|---------|---------|
 | `EVENT_ROUTER_TOKEN` | (unset) | **Required.** Bearer token (`Authorization: Bearer …` or `X-Router-Token`) for every route except `/health`, `/metrics` and `/static/*`. Unset = the router answers **503** to everything else (fail closed). |
 | `EVENT_ROUTER_ADMIN_TOKEN` | (unset) | Optional. When set, `/admin/*` accepts **only** this token, so a sender holding just the ingest token cannot prune. When unset, `/admin/*` accepts `EVENT_ROUTER_TOKEN`. |
+| `BROWSER_SIGNIN` | `1` | `0` switches the [browser sign-in](#sign-in-with-a-browser) off. |
 | `EVENTS_DIR` | `~/.claude/events` | Directory holding `taxonomy.yaml`, `routing-rules.yaml`, `workflow-registry.yaml`. |
 | `DLQ_PATH` | `$EVENTS_DIR/dead-letter-queue.sqlite` | SQLite file for the DLQ, routing log, workflow health, and delayed-dispatch tables. Only the router opens it. |
 | `N8N_BASE_URL` | `http://localhost:5678` | Base URL used to build webhook targets from the registry (`${N8N_BASE_URL}/webhook/<target>`). |
@@ -94,6 +95,47 @@ Every runtime client sends `EVENT_ROUTER_TOKEN` (or reads it from the file named
 compared in constant time; the WebSocket stream checks it during the handshake
 (header, bearer, or `?token=`). Without a configured token the router refuses all
 non-health traffic with 503 rather than running open.
+
+### Sign-in with a browser
+
+Open `http://localhost:8085/` and the service shows a form. Enter the value of `EVENT_ROUTER_TOKEN`. The browser then
+holds a session cookie, and a **Sign out** button appears on the page. Scripts keep sending the
+token in a header; nothing changes for them.
+
+What holds for a session:
+
+- It opens what its token opens, for 12 hours at most. It ends at sign-out, when the token
+  changes and when the service restarts (sessions are kept in memory; run one worker process).
+  At most 200 sessions exist; the oldest goes first.
+- The cookie `bp_event_router_session` is `HttpOnly` and `SameSite=Lax`, and `Secure` when the page is served over
+  HTTPS. It holds a random value, not the token.
+- A `POST`, `PUT`, `PATCH` or `DELETE` with the cookie needs proof that a page of this service sent
+  it (`Sec-Fetch-Site: same-origin`, or an `Origin` equal to `Host`). Otherwise the answer is 403.
+- Five wrong tokens from one address within five minutes: the form answers 429 until the time is
+  up, also for the right token.
+- The live stream `/ws` accepts the cookie only from the router's own page, and closes at most five
+  seconds after the session ends.
+- When `EVENT_ROUTER_ADMIN_TOKEN` is set, a session does not open `/admin/*`. Send that token in a header.
+
+`BROWSER_SIGNIN=0` switches the form and the cookie off. They are also off inside the
+bulletproofsoftware suite (it sets `BP_SERVICE`), which has its own sign-in.
+
+What this does not cover:
+
+- There is one shared token, so there are no personal accounts and no record of who signed in.
+- Over plain HTTP the token and the cookie can be read on the network. Use HTTPS for anything but
+  loopback. A proxy should pass `Host` on unchanged and set `X-Forwarded-Proto`.
+- Wrong tokens in a **header** are not limited. Use a long random token.
+- Behind a proxy, and usually in Docker, all people arrive from one address, so they share the limit
+  on wrong tokens.
+- The limit uses the address that uvicorn reports. Where uvicorn trusts `X-Forwarded-For` (by default
+  from loopback; see `--forwarded-allow-ips`), a sender there can name a new address for each try and
+  so avoid the limit. It remembers 1024 addresses; then the oldest goes.
+- A browser sends cookies to every port of a host name. Another service on the same host name
+  can receive this cookie.
+- The API pages `/docs` and `/redoc` load a script from a public CDN without an integrity check. Opened
+  while you are signed in, that script can do what your session can.
+- `/ws?token=` still works for scripts. A token in an address can end up in access logs; prefer a header.
 
 Consequences to keep in mind:
 
@@ -241,6 +283,40 @@ from `POLLER_REGISTRY`.
 
 ## Operations
 
+### Upgrading from 1.3.0 or older: check the event list first
+
+Since 1.4.0 the router does not start without a readable `taxonomy.yaml` that lists categories.
+Older versions started without one and accepted every event unchecked. You are affected only if
+that file is missing, empty, invalid or unreadable, or if `categories:` is a YAML list (`- session`)
+instead of names with a colon (`session:`), as in the example file. The repository's `docker-compose.yml` mounts
+`config.example`, which holds a valid list.
+
+Check **before** you upgrade, while the old version still runs. With Docker Compose, in the
+directory of your compose file:
+
+```bash
+docker compose exec event-router python -c "import os, yaml; p = os.environ['EVENTS_DIR'] + '/taxonomy.yaml'; t = yaml.safe_load(open(p, encoding='utf-8')); c = t.get('categories') if isinstance(t, dict) else None; print(p, len(c) if isinstance(c, dict) else 0, 'categories')"
+```
+
+Without Docker, in the repository, with the Python environment and as the user the router runs as:
+
+```bash
+export EVENTS_DIR="${EVENTS_DIR:-$HOME/.claude/events}"   # the value the router uses
+python -c "import os, yaml; p = os.environ['EVENTS_DIR'] + '/taxonomy.yaml'; t = yaml.safe_load(open(p, encoding='utf-8')); c = t.get('categories') if isinstance(t, dict) else None; print(p, len(c) if isinstance(c, dict) else 0, 'categories')"
+```
+
+The path and a number above 0 (11 for the example list): upgrade. An error or 0: put a list in
+place first. In a checkout of this repository, with `EVENTS_DIR` set to the directory on the host
+(for Docker: the one mounted at the container's `EVENTS_DIR`):
+
+```bash
+cp config.example/taxonomy.yaml "$EVENTS_DIR/taxonomy.yaml"   # replaces a file already there
+chmod a+rx "$EVENTS_DIR" && chmod a+r "$EVENTS_DIR/taxonomy.yaml"   # the image runs as uid 10001
+```
+
+If you send categories of your own, add them under `categories:` in the same form as the example; the router refuses a category
+that is not listed. Then run the check again. There is no setting that accepts every event.
+
 ### Persistence & backup
 
 Everything durable lives in the single SQLite file at `DLQ_PATH` (DLQ, routing log,
@@ -252,8 +328,9 @@ can also export the routing log through `GET /events`.
 
 ### Scaling notes
 
-- The service runs with `--workers 1`. Metrics and the WebSocket client set are
-  **in-process**, so multiple workers would each keep separate metrics/ws state. Keep
+- The service runs with `--workers 1`. Metrics, the WebSocket client set and browser
+  sign-ins are **in-process**, so multiple workers would each keep their own, and a signed-in
+  browser would be asked for the token again whenever another worker answers. Keep
   a single worker unless you add shared state. (Multiple workers would still be one
   writer per process; the single-writer rule is about other *programs*.)
 - Throughput target (per the source's REQ notes) is ~100 events/sec/category; routing
@@ -267,14 +344,9 @@ can also export the routing log through `GET /events`.
 The service logs every routing decision, config reload and prune summary at `INFO`.
 A missing `routing-rules.yaml` or `workflow-registry.yaml` logs nothing and the service runs
 with empty defaults. Without a `taxonomy.yaml` that lists categories the router **does not
-start**, and says so. A reload that finds no categories keeps the list already loaded. The
+start**, and says so. The same holds when one of the three files is there but cannot be read.
+A reload that finds no categories, or cannot read the file, keeps the list already loaded. The
 bridge writes to `BRIDGE_LOG_PATH` (default `/tmp/observability-bridge.log`).
-
-## Known gaps / things to check
-
-- **The bundled dashboard (`/`) is behind the token too**, and neither the page nor its
-  `fetch()` calls can send one from a plain browser visit, so it answers 401. Use the
-  JSON API with a token until the dashboard gets its own auth flow.
 
 ---
 

@@ -36,8 +36,7 @@ out to whatever consumers a declarative rule file says should receive it.
    no backoff) and manual/bulk **replay**, which also works on exhausted entries.
 6. **Observe** — every routing decision is logged to SQLite; workflow health is
    tracked against per-workflow SLAs; correlation IDs are propagated end-to-end;
-   a small dashboard page is served at `/` (known gap: it cannot send the router
-   token, so with auth on it answers 401; use the JSON endpoints).
+   a small dashboard page is served at `/` (sign in with the router token).
 
 ## Architecture at a glance
 
@@ -97,7 +96,7 @@ skipped unless its URL/DSN env var is set. No credentials are shipped; see
 - It is **not** a message broker with durable ordered topics — it is a lightweight
   HTTP router with a SQLite DLQ. There is no Kafka/RabbitMQ.
 - It is **not** open: every route except `/health`, `/metrics` and `/static/*` requires a bearer
-  token (`EVENT_ROUTER_TOKEN`), and the workflow-health write endpoint additionally
+  token (`EVENT_ROUTER_TOKEN`) or a browser session opened with it, and the workflow-health write endpoint additionally
   requires an HMAC-SHA256 signature. See [ADMINISTRATOR.md](ADMINISTRATOR.md) for the
   trust model.
 - Its SQLite database is **not** shared: the router is the only program that opens it.
