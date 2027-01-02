@@ -151,7 +151,7 @@ contract: `contract`, `name` (`event-router`), `version`, `status` (`ok`, `degra
 | Check | Kind | Status |
 |---|---|---|
 | `store` | required | `ok` when the routing log and dead-letter queue can be read; `down` (503) with the error class when they cannot |
-| `taxonomy` | optional | `ok` with the category count; `off` when none is loaded (events are then accepted unvalidated) |
+| `taxonomy` | optional | `ok` with the category count; the router does not start without one |
 | `routes` | optional | `ok` with the rule count; `off` when none is loaded |
 | `deliveries` | optional | `ok` when no consumer delivery waits in the dead-letter queue; `degraded` with the count when some do |
 
@@ -265,22 +265,16 @@ can also export the routing log through `GET /events`.
 ### Log lines
 
 The service logs every routing decision, config reload and prune summary at `INFO`.
-Missing configs log a `WARNING` (and the service runs with empty defaults — a missing
-taxonomy means **no category validation**, which you usually do not want in
-production). The bridge writes to `BRIDGE_LOG_PATH` (default
-`/tmp/observability-bridge.log`).
+A missing `routing-rules.yaml` or `workflow-registry.yaml` logs nothing and the service runs
+with empty defaults. Without a `taxonomy.yaml` that lists categories the router **does not
+start**, and says so. A reload that finds no categories keeps the list already loaded. The
+bridge writes to `BRIDGE_LOG_PATH` (default `/tmp/observability-bridge.log`).
 
 ## Known gaps / things to check
 
-- **A missing `taxonomy.yaml` fails open** (accepts all events). Ship a taxonomy in
-  production so unknown categories are rejected.
 - **The bundled dashboard (`/`) is behind the token too**, and neither the page nor its
   `fetch()` calls can send one from a plain browser visit, so it answers 401. Use the
   JSON API with a token until the dashboard gets its own auth flow.
-- The `dead_letter:` block in the example `routing-rules.yaml` (with
-  `${CLAUDE_PLUGIN_ROOT}` paths) documents an earlier plugin-embedded DLQ design; the
-  running service uses `DLQ_PATH` instead. Only its two thresholds
-  (`retention_days`, `max_db_size_mb`) are read, by the retention job.
 
 ---
 

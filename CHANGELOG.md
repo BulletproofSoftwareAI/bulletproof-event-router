@@ -7,6 +7,10 @@ All notable changes to bulletproof-event-router. The version source is
 
 ### Changed
 
+- **The router does not start without its event list.** Without a `taxonomy.yaml` that lists
+  categories it accepted every event unchecked; now it stops at start and names the file it
+  looked for. Before you upgrade, check that `EVENTS_DIR` holds one (`config.example/taxonomy.yaml`
+  works as it is). A later reload that finds no categories keeps the list already loaded.
 - **New overview picture, briefing and slide deck.** They describe 1.3.0 (before: 1.1.3). The video is still the one for 1.1.3.
 
 ## 1.3.0 — 2026-12-19 GET /health speaks health/v1

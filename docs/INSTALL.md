@@ -25,9 +25,9 @@ cp config.example/*.yaml ~/.config/event-router/
 export EVENTS_DIR=~/.config/event-router
 ```
 
-If `EVENTS_DIR` is unset it defaults to `~/.claude/events`. If a config file is
-missing the service logs a warning and runs with empty defaults (a missing taxonomy
-means events are accepted without category validation — see ADMINISTRATOR.md).
+If `EVENTS_DIR` is unset it defaults to `~/.claude/events`. The router does not
+start without a `taxonomy.yaml` that lists the event categories. The other two files are
+optional: without them it runs with empty defaults.
 
 ## 2a. Run directly with uvicorn
 

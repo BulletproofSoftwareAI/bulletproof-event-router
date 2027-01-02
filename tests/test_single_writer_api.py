@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -66,12 +67,13 @@ def _seed(db: Path) -> None:
 def router(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("router")
     db = tmp / "router.sqlite"
+    shutil.copy(REPO / "config.example" / "taxonomy.yaml", tmp)
     _seed(db)
     port = _free_port()
     env = {k: v for k, v in os.environ.items() if not k.startswith(("EVENT_", "PRUNE_", "DLQ_"))}
     env.update({
         "DLQ_PATH": str(db),
-        "EVENTS_DIR": str(tmp),          # no YAML: taxonomy fails open, no routes, default policy
+        "EVENTS_DIR": str(tmp),          # only the example taxonomy: no routes, default policy
         "EVENT_ROUTER_TOKEN": INGEST,
         "EVENT_ROUTER_ADMIN_TOKEN": ADMIN,
         "EVENT_ARCHIVE_DIR": str(tmp / "archives"),

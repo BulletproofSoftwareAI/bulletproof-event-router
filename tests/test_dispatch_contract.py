@@ -60,6 +60,7 @@ def test_unknown_direct_action_is_a_logged_failure(app_main, caplog):
 
 
 def test_unknown_direct_action_is_not_recorded_as_routed(app_main):
+    app_main._state["taxonomy"] = {"categories": {"security": {}}}
     app_main._state["routes"] = {"routes": [
         {"event": "security.lockdown", "handlers": [{"type": "direct", "action": "notify_operator"}]},
     ]}

@@ -139,6 +139,7 @@ class TestRouteEventIntegration:
             dispatched.append(consumer)
             return True, "ok"
         monkeypatch.setattr(app_main, "dispatch_to_consumer", fake_dispatch)
+        app_main._state["taxonomy"] = {"categories": {"session": {}}}
         app_main._state["routes"] = {"routes": [
             {"event": "session.end", "handlers": [CONSUMER, {"type": "direct", "action": "log_event"}]}
         ]}

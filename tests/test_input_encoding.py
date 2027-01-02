@@ -80,6 +80,7 @@ def router(tmp_path, monkeypatch):
     from app import main
 
     main.db_init()
+    main._state["taxonomy"] = {"categories": {"session": {}}}
     main._state["routes"] = {"routes": [
         {"name": "catch-all", "event": "*", "handlers": [{"type": "direct", "action": "log_event"}]},
     ]}
