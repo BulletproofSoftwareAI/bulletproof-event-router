@@ -90,6 +90,21 @@ docker compose logs -f event-router
 
 The exposed host port is `127.0.0.1:${EVENT_ROUTER_PORT:-8085}` (loopback only).
 
+The `docker-compose.yml` inside a release tag names the image of the release before it, because an image
+digest exists only after the release. Every release after 1.4.0 therefore attaches
+`bulletproof-event-router-docker-compose.yml`: the same file, set to exactly that release's
+image. To install one release, check out its tag and put that file in place of `docker-compose.yml`:
+
+```bash
+v=X.Y.Z   # the release, newer than 1.4.0
+base=https://github.com/BulletproofSoftwareAI/bulletproof-event-router/releases/download/v$v
+curl -fsSLO "$base/bulletproof-event-router-docker-compose.yml"
+curl -fsSLO "$base/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS &&   # macOS: shasum -a 256 -c --ignore-missing
+  mv bulletproof-event-router-docker-compose.yml docker-compose.yml &&
+  docker compose up -d
+```
+
 ## 3. Emit a first event
 
 ```bash
