@@ -38,6 +38,7 @@ get a clear 422 instead of an error in the router.
 
 Every route except `/health`, `/metrics` and `/static/*` needs the token from `EVENT_ROUTER_TOKEN`. If none is set, those
 routes answer 503. A second token for `/admin/*` is optional.
+A person with a browser enters the same token in a form and stays signed in for up to 12 hours.
 
 Since 1.3.0 `GET /health` follows health/v1, the suite's common format. It says `ok`, `degraded` while failed
 deliveries wait, or `down` with HTTP 503 when the router cannot read its own database.
@@ -68,6 +69,6 @@ curl -s http://127.0.0.1:8085/health
 
 ## Known limits
 
-- The page at `/` cannot send the token, so it answers 401. Use the JSON routes.
+- There is one shared token: no personal accounts, and no record of who signed in.
 - Retries come at a fixed pace. The pause between them does not grow.
 - Webhook calls are not signed.

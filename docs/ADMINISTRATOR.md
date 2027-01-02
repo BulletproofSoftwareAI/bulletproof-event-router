@@ -41,6 +41,7 @@ checks `PRAGMA integrity_check` = `ok` with no event lost.
 |-----|---------|---------|
 | `EVENT_ROUTER_TOKEN` | (unset) | **Required.** Bearer token (`Authorization: Bearer …` or `X-Router-Token`) for every route except `/health`, `/metrics` and `/static/*`. Unset = the router answers **503** to everything else (fail closed). |
 | `EVENT_ROUTER_ADMIN_TOKEN` | (unset) | Optional. When set, `/admin/*` accepts **only** this token, so a sender holding just the ingest token cannot prune. When unset, `/admin/*` accepts `EVENT_ROUTER_TOKEN`. |
+| `BROWSER_SIGNIN` | `1` | `0` switches the [browser sign-in](#sign-in-with-a-browser) off. |
 | `EVENTS_DIR` | `~/.claude/events` | Directory holding `taxonomy.yaml`, `routing-rules.yaml`, `workflow-registry.yaml`. |
 | `DLQ_PATH` | `$EVENTS_DIR/dead-letter-queue.sqlite` | SQLite file for the DLQ, routing log, workflow health, and delayed-dispatch tables. Only the router opens it. |
 | `N8N_BASE_URL` | `http://localhost:5678` | Base URL used to build webhook targets from the registry (`${N8N_BASE_URL}/webhook/<target>`). |
@@ -94,6 +95,44 @@ Every runtime client sends `EVENT_ROUTER_TOKEN` (or reads it from the file named
 compared in constant time; the WebSocket stream checks it during the handshake
 (header, bearer, or `?token=`). Without a configured token the router refuses all
 non-health traffic with 503 rather than running open.
+
+### Sign-in with a browser
+
+Open `http://localhost:8085/` and the service shows a form. Enter the value of `EVENT_ROUTER_TOKEN`. The browser then
+holds a session cookie, and a **Sign out** button appears on the page. Scripts keep sending the
+token in a header; nothing changes for them.
+
+What holds for a session:
+
+- It opens what its token opens, for 12 hours at most. It ends at sign-out, when the token
+  changes and when the service restarts (sessions are kept in memory; run one worker process).
+  At most 200 sessions exist; the oldest goes first.
+- The cookie `bp_event_router_session` is `HttpOnly` and `SameSite=Lax`, and `Secure` when the page is served over
+  HTTPS. It holds a random value, not the token.
+- A `POST`, `PUT`, `PATCH` or `DELETE` with the cookie needs proof that a page of this service sent
+  it (`Sec-Fetch-Site: same-origin`, or an `Origin` equal to `Host`). Otherwise the answer is 403.
+- Five wrong tokens from one address within five minutes: the form answers 429 until the time is
+  up, also for the right token.
+- The live stream `/ws` accepts the cookie only from the router's own page, and closes at most five
+  seconds after the session ends.
+- When `EVENT_ROUTER_ADMIN_TOKEN` is set, a session does not open `/admin/*`. Send that token in a header.
+
+`BROWSER_SIGNIN=0` switches the form and the cookie off. They are also off inside the
+bulletproofsoftware suite (it sets `BP_SERVICE`), which has its own sign-in.
+
+What this does not cover:
+
+- There is one shared token, so there are no personal accounts and no record of who signed in.
+- Over plain HTTP the token and the cookie can be read on the network. Use HTTPS for anything but
+  loopback. A proxy should pass `Host` on unchanged and set `X-Forwarded-Proto`.
+- Wrong tokens in a **header** are not limited. Use a long random token.
+- Behind a proxy, and usually in Docker, all people arrive from one address, so they share the limit
+  on wrong tokens.
+- A browser sends cookies to every port of a host name. Another service on the same host name
+  can receive this cookie.
+- The API pages `/docs` and `/redoc` load a script from a public CDN without an integrity check. Opened
+  while you are signed in, that script can do what your session can.
+- `/ws?token=` still works for scripts. A token in an address can end up in access logs; prefer a header.
 
 Consequences to keep in mind:
 
@@ -269,12 +308,6 @@ A missing `routing-rules.yaml` or `workflow-registry.yaml` logs nothing and the 
 with empty defaults. Without a `taxonomy.yaml` that lists categories the router **does not
 start**, and says so. A reload that finds no categories keeps the list already loaded. The
 bridge writes to `BRIDGE_LOG_PATH` (default `/tmp/observability-bridge.log`).
-
-## Known gaps / things to check
-
-- **The bundled dashboard (`/`) is behind the token too**, and neither the page nor its
-  `fetch()` calls can send one from a plain browser visit, so it answers 401. Use the
-  JSON API with a token until the dashboard gets its own auth flow.
 
 ---
 
