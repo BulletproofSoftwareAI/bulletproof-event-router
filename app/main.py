@@ -1026,7 +1026,8 @@ async def require_router_token(request: Request, call_next):
     expected = EVENT_ROUTER_TOKEN
     if request.url.path.startswith("/admin/") and EVENT_ROUTER_ADMIN_TOKEN:
         expected = EVENT_ROUTER_ADMIN_TOKEN
-    if not presented:
+    # A session holds EVENT_ROUTER_TOKEN. Where only another token opens the route, a form cannot help.
+    if not presented and expected == EVENT_ROUTER_TOKEN:
         return await SIGNIN.answer(request, os.fsencode(expected), call_next)
     if not _token_ok(presented, expected):
         return JSONResponse({"detail": "Unauthorized"}, status_code=401)
